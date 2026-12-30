@@ -2,22 +2,24 @@
 
 Source of truth: the Stitch project **"Pomo — Native Pomodoro Timer"** (`projects/17336759627451373167`), design system asset **POMO** (`assets/84a9bef7b46a471fb154d94d9fa15163`).
 
-The design system was used to generate the original 960×640 desktop screens — **Focus**, **Short Break**, and **Long Break** — and has been extended with updated timer screens (inline duration steppers on the phase cards plus a `RESET DEFAULTS (25/5/15)` ghost action) and a new **Stats** screen (top-level `TIMER | STATS` segmented switcher, three summary cards, and a recent-session log with a two-click `CLEAR LOG`). The native Blood app reproduces the canonical timer layout at 960×640, applies the same token swap per phase, and adds the `STATS` view, editable `MM:SS` duration fields and steppers, and completion alert described below.
+The design system was used to generate the original 960×640 desktop screens — **Focus**, **Short Break**, and **Long Break** — and has been extended for v0.2.0 with the three-tab `TIMER | STATS | SETTINGS` switcher, the full-width in-app completion alert banner directly below the header, and the new **Settings** screen (theme picker, notification ringtone picker with `PREVIEW`, and auto-start toggle). Earlier iterations added updated timer screens (inline duration steppers on the phase cards plus a `RESET DEFAULTS (25/5/15)` ghost action) and the **Stats** screen (three summary cards and a recent-session log with a two-click `CLEAR LOG`). The native Blood app reproduces the canonical layout at 960×640, applies the selected theme and phase accent swap, and implements the timer, Stats, Settings, and completion alert described below.
 
-Stitch screen/file references for the updated design:
+Stitch screen/file references for the v0.2.0 design:
 
-- Timer screens (steppers + reset link): Focus screen `c1b61301839d4aab80e7f5ea55c66ef2` (HTML `files/7070137b80414d68998517908c53d193`), Short Break `1f2e7d8dfd384bea8298cfee31980bf3` (HTML `files/af8edeffe4134dd5b356e989702d764e`), Long Break `98b094ab2bcb46afa46d95f2f8e168b6` (HTML `files/c9565c125b69414c9fcf039b394392b8`).
+- Timer screen with completion banner + three-tab switcher: `f49b2353d3ba415d8727e2ba4448d0b3` (HTML `files/6c76b586be254d10a474bc67b339e6dd`).
+- Settings screen (Theme Picker, Notification Ringtone, Auto-Start): `53de5c678b22462993e4e582d0e0dacb` (HTML `files/52ca02cbd3514a82bc39c26d92d8da6b`).
+- Earlier timer screens (steppers + reset link): Focus screen `c1b61301839d4aab80e7f5ea55c66ef2` (HTML `files/7070137b80414d68998517908c53d193`), Short Break `1f2e7d8dfd384bea8298cfee31980bf3` (HTML `files/af8edeffe4134dd5b356e989702d764e`), Long Break `98b094ab2bcb46afa46d95f2f8e168b6` (HTML `files/c9565c125b69414c9fcf039b394392b8`).
 - Stats screen: `3a38e5c023f646138bf635c4ac8e6df5` (HTML `files/d4cbde71a13e4079a29d0d14d149182b`).
 
 ## 1. Design principles
 
 1. **Strictly square geometry.** Every window, panel, card, button, input, tab, pip, indicator, and progress bar has **0px corner radius**. There are no circles, pills, capsules, or squircles anywhere. The app enforces this with a shared base style (`square_base()` = `radius 0.0`, `CornerShape.Sharp`) spread into every style, and a unit test pins it.
-2. **Dark, quiet surface ramp.** A near-black neutral canvas (`#121316`) holds one raised timer panel and one status strip; a single phase accent at a time carries hierarchy.
-3. **One accent per phase.** Focus = warm red/coral, Short Break = teal, Long Break = periwinkle blue. The accent drives the active tab, eyebrow dot, timer progress fill, primary button, active status-card border, and filled round pips.
+2. **Themeable surface ramp.** `Brutalist Dark` (default) is a near-black neutral canvas (`#121316`) holding one raised timer panel and one status strip. Three additional palettes — `Tokyo Night`, `Monochrome`, and `Light Paper` — preserve the same token roles, contrast discipline, hairlines, and 0px geometry. A single phase accent at a time carries hierarchy.
+3. **One accent per phase, per theme.** Focus is warm red/coral in the dark/color themes (white in Monochrome, brick in Light Paper), Short Break is teal, Long Break is periwinkle/blue. The accent drives the active phase tab, eyebrow dot, timer progress fill, primary button, active status-card border, filled round pips, and the completion banner fill.
 4. **Mono time, tracked labels.** Time is set in a monospace display face with tabular digits; all labels and buttons are uppercase, semibold, and letter-spaced.
 5. **Flat, bordered depth.** No drop shadows or gradients. Elevation is expressed only by surface tone and a 1px `outline-variant` border.
-6. **Quiet completion feedback.** When a phase reaches `00:00`, the timer panel briefly tints and outlines itself in the **next phase's** accent (so the eye reads where the timer is going), then returns to rest. No motion, bounce, or shadow is used; sound and notification are separate, graceful-failure effects.
-7. **One top-level switch.** `TIMER` and `STATS` are a single square segmented control in its own full-width band under the header. Phase tabs remain inside the Timer view; the Stats view replaces the Timer main area while keeping the brand and round tracker in the header.
+6. **Quiet completion feedback.** When a phase reaches `00:00`, a sharp **full-width completion alert banner** appears directly below the header in the **next phase's** accent with an uppercase message (`FOCUS COMPLETE — SHORT BREAK READY`, `FOCUS COMPLETE — LONG BREAK READY`, or `BREAK OVER — FOCUS READY`) and a right-aligned `CLICK TO DISMISS` hint. The timer panel also briefly tints and outlines itself in that next accent, then returns to rest. The banner stays until clicked or the next user action. No motion, bounce, or shadow is used; ringtone preview/playback and the macOS Notification Center banner are separate, graceful-failure effects.
+7. **One top-level switch.** `TIMER`, `STATS`, and `SETTINGS` are a single square segmented control in its own full-width band under the header. Phase tabs remain inside the Timer view; Stats and Settings replace the Timer main area while keeping the brand, optional `AUTO` indicator, and round tracker in the header.
 
 ## 2. Color tokens
 
@@ -51,6 +53,26 @@ Each phase supplies a container fill, an on-container ink for text placed on tha
 
 Pressed primary fill is derived by mixing the accent 25% toward its on-accent ink (the accent is not allowed to jump hue when pressed).
 
+### Theme palettes (v0.2.0)
+
+Every theme supplies the same token roles (`Palette` in `view.blood`) so all views recolor live from one persisted selection. Hex values are implemented verbatim.
+
+| Theme | `surface` | `surface_low` | `surface_high` | `surface_highest` | `field_bg` | `on_surface` | `on_surface_variant` | `outline_variant` |
+|---|---|---|---|---|---|---|---|---|
+| **Brutalist Dark** | `#121316` | `#1b1b1f` | `#292a2d` | `#343538` | `#121316` | `#e3e2e6` | `#e3beb9` | `#5b403d` |
+| **Tokyo Night** | `#1a1b26` | `#24283b` | `#2f3549` | `#3b4261` | `#16161e` | `#c0caf5` | `#a9b1d6` | `#414868` |
+| **Monochrome** | `#080808` | `#141414` | `#242424` | `#333333` | `#050505` | `#f5f5f5` | `#b8b8b8` | `#555555` |
+| **Light Paper** | `#f4f1ea` | `#e8e2d4` | `#d8d0bf` | `#c8bfab` | `#fbf9f4` | `#1a1a1a` | `#524c40` | `#948a77` |
+
+| Theme | Phase | Accent | On-accent | Hover |
+|---|---|---|---|---|
+| **Brutalist Dark** | Focus / Short Break / Long Break | `#fd5746` / `#1ba28b` / `#698afc` | `#5c0001` / `#003028` / `#002171` | `#ffb4a9` / `#64dac1` / `#b6c4ff` |
+| **Tokyo Night** | Focus / Short Break / Long Break | `#f7768e` / `#73daca` / `#7aa2f7` | `#3a0d16` / `#06302c` / `#101d42` | `#ff9db0` / `#9be8e0` / `#a8c0ff` |
+| **Monochrome** | Focus / Short Break / Long Break | `#f2f2f2` / `#d0d0d0` / `#a8a8a8` | `#000000` / `#000000` / `#000000` | `#ffffff` / `#e6e6e6` / `#c4c4c4` |
+| **Light Paper** | Focus / Short Break / Long Break | `#b83a26` / `#2f6f5e` / `#2f5aa8` | `#fff8f4` / `#f2fbf7` / `#f4f7ff` | `#d96a57` / `#4b8c7a` / `#567fd0` |
+
+Theme swatch previews show five equal sharp bands drawn from the palette tokens: Brutalist Dark (`#121316`, `#1b1b1f`, `#fd5746`, `#1ba28b`, `#698afc`), Tokyo Night (`#1a1b26`, `#24283b`, `#f7768e`, `#73daca`, `#7aa2f7`), Monochrome (`#080808`, `#141414`, `#f2f2f2`, `#d0d0d0`, `#a8a8a8`), and Light Paper (`#f4f1ea`, `#e8e2d4`, `#b83a26`, `#2f6f5e`, `#2f5aa8`).
+
 ## 3. Typography
 
 ### Stitch type scale
@@ -65,7 +87,8 @@ Pressed primary fill is derived by mixing the accent 25% toward its on-accent in
 | `body-md` | Inter | 14 / 20px | 400 | 0 | Reserved body copy |
 | `body-sm` | Inter | 12 / 18px | 400 | 0 | Keyboard-shortcut hint |
 | `label-lg` | Space Grotesk | 13 / 16px | 600 | +0.08em (1.04px) | Phase tabs, buttons, round label, card phase names |
-| `label-sm` | Space Grotesk | 11 / 14px | 600 | +0.10em (1.1px) | Eyebrow phase title |
+| `label-sm` | Space Grotesk | 11 / 14px | 600 | +0.10em (1.1px) | Eyebrow phase title, completion banner hint, Settings section hints, ringtone buttons, theme names |
+| Settings micro-labels | Space Grotesk | 10–12pt | 600 | +0.08–0.10em | Theme tile state tag (`ACTIVE` / `USE`), `PREVIEW`, auto-start toggle (`AUTO: OFF` / `AUTO: ON`), optional header `AUTO` indicator |
 
 ### Native font mapping (Blood `ui` on macOS)
 
@@ -101,9 +124,11 @@ Stitch spacing tokens: `space-xs` 4px, `space-sm` 8px, `space-md` / `gutter` 16p
 - **Root**: vertical column, fills the 960×640 window, background `surface` (`#121316`).
 - **Header**: full width, `surface`, 1px bottom rule in `outline-variant`. Inline padding 24; block padding is 28 top + 12 bottom. Content is a single row with `space-between`: brand (left) · phase tabs (center) · round tracker (right).
   - The 28pt top pad is the native titlebar allowance: `ui.run` opens a standard macOS window with a transparent hidden titlebar and the traffic-light controls overlaid at top-left. The strip keeps the header interactive content clear of them.
-- **View switcher band**: full-width `surface` band under the header rule, bottom 1px `outline-variant` rule. Centered square segmented control (`TIMER` | `STATS`), 1px `outline-variant` frame, 1px dividers, each tab padding 24×8 and 32pt interior height (`34pt` frame, same as the phase tabs). Active view: coral `primary-container` (`#fd5746`) fill with `on-primary-container` ink; inactive: transparent, `on-surface-variant` ink, hover `surface-container-high`, pressed `surface-container-highest`. Clicking a tab selects that view; `H` or `Tab` toggles between them.
-- **Timer main**: fills remaining height, contents centered both axes, inline padding 24, block padding 32. The content column is capped at **896pt** (`max-w-4xl`), with 24pt gap between the timer panel and the status strip.
+- **Completion alert banner** (conditional): full-width, 40pt tall, 0px radius, directly below the header and above the view switcher band. Fill = the **upcoming phase's** accent from the active theme; ink = that phase's on-accent token. Inline padding 24, content `space-between`: left uppercase message (label-lg 13pt semibold, tracking 1.04), right `CLICK TO DISMISS` hint (label-sm 11pt semibold, tracking 1.1). No border or shadow; edges touch the window sides. Clicking anywhere on the banner dismisses it.
+- **View switcher band**: full-width `surface` band under the header rule (or under the alert banner when visible), bottom 1px `outline-variant` rule. Centered square segmented control (`TIMER` | `STATS` | `SETTINGS`), 1px `outline-variant` frame, 1px dividers, each tab padding 24×8 and 32pt interior height (`34pt` frame, same as the phase tabs). Active view: focus accent fill from the active theme with on-focus ink; inactive: transparent, `on-surface-variant` ink, hover `surface-container-high`, pressed `surface-container-highest`. Clicking a tab selects that view; `Tab` cycles through the three views and `H` jumps to Stats.
+- **Timer main**: fills remaining height, contents centered both axes, inline padding 24; block padding 32 and 24pt panel-to-strip gap normally, tightened to 10pt block padding and 14pt gap while the 40pt completion banner is visible so the whole stack still fits inside 640pt. The content column is capped at **896pt** (`max-w-4xl`).
 - **Stats main**: fills remaining height, contents top-aligned, inline padding 24, top 20 / bottom 16. The content column is capped at **896pt**, with 16pt gap between the summary card row and the session log panel.
+- **Settings main**: fills remaining height, contents top-aligned, inline padding 24, top 16 / bottom 12. The content column is capped at **896pt**, with a 12pt vertical gap between three stacked square cards (theme, ringtone, auto-start).
 - **Timer panel**: fills the 896pt content width, hugs content, background `surface-container-low`, 1px `outline-variant` border, 32pt padding, children centered horizontally, 24pt vertical gap.
 - **Status strip**: 3 equal columns (`1fr 1fr 1fr`), 16pt gap, same 896pt width.
 
@@ -121,6 +146,7 @@ Stitch spacing tokens: `space-xs` 4px, `space-sm` 8px, `space-md` / `gutter` 16p
 | Inactive tab | Transparent, `on-surface-variant` ink; hover: `surface-container-high` fill, `on-surface` ink; pressed: `surface-container-highest` |
 | Round label | `ROUND {n} / 4`, label-lg 13pt semibold, `on-surface-variant`, tracking 1.04pt |
 | Round pips | 4 × 10×10 squares, 6pt gap; completed/current pip filled with the phase accent; remaining pips transparent with 1px `outline-variant` border |
+| Auto-start indicator | Optional `AUTO` text label-sm 11pt semibold, current phase accent, tracking 1.1pt, placed immediately left of the round label when auto-start is ON (hidden when OFF); no pill or background |
 
 Tabs are clickable and jump straight to that phase (paused at its full duration).
 
@@ -133,7 +159,7 @@ Tabs are clickable and jump straight to that phase (paused at its full duration)
 | Progress bar | 448×6pt track (`max-w-md h-1.5`), `surface-container-high`, clipped, 0px radius; fill is the phase accent, 0px radius; **width = remaining ÷ phase duration** so the bar is full at the start of a phase and shrinks to empty at 00:00 |
 | Controls row | 12pt gap, 8pt top padding above the row, buttons 44pt tall |
 | Hint row | `SPACE start/pause · R reset · S skip` followed by `·` and the ghost action `RESET DEFAULTS (25/5/15)`, body-sm 12pt regular, `on-surface-variant`, centered below the controls. The reset action is a transparent text action (no button fill, only a click route) with `on-surface-variant` ink that brightens to `on-surface` on hover/press, 0px radius, with the same keyboard focus indicator. It restores durations to 25/5/15. |
-| Completion flash | When a phase auto-completes at `00:00`, the panel's 1px border switches to the **next phase's** accent and the panel fill becomes `surface-container-low` mixed 20% toward that accent. The flash clears on the next user interaction or after ~1.2s via a scheduled `ClearFlash(token)`, whichever comes first. A newer completion increments the token so an older clear timer cannot cancel it. |
+| Completion flash | When a phase auto-completes at `00:00`, the panel's 1px border switches to the **next phase's** accent and the panel fill becomes `surface-container-low` mixed 20% toward that accent. The flash clears on the next user interaction or after ~1.2s via a scheduled `ClearFlash(token)`, whichever comes first. A newer completion increments the token so an older clear timer cannot cancel it. The full-width completion alert banner described above appears at the same moment and is not removed by `ClearFlash`. |
 
 ### Button hierarchy
 
@@ -171,6 +197,23 @@ Three equal 0px-radius cards, background `surface-container-low`, 16pt padding, 
   - Empty state: a single muted label `NO COMPLETED SESSIONS YET` in place of rows.
 - **Day/date rules**: a completed Focus session records the local calendar day (`day` number from epoch), local minute of day, phase type (`Focus`), and duration in minutes. Today's session count and focused total filter by `day == today`. Current streak counts consecutive distinct days with at least one Focus session, ending today when today is active, or ending yesterday when today has no session yet (a streak is not broken until the day ends).
 
+### Settings view components
+
+All three cards share: `surface-container-low` fill, 1px `outline-variant` border, 16pt padding, 0px radius. Card headers use a 13pt semibold `on-surface` title on the left and an 11pt semibold `on-surface-variant` hint on the right.
+
+- **Theme card (`THEME` / `PALETTE APPLIES TO EVERY VIEW`)**:
+  - Four equal `1fr` tiles in one row with 12pt gaps: `BRUTALIST DARK`, `TOKYO NIGHT`, `MONOCHROME`, `LIGHT PAPER`.
+  - Each tile is a square clickable card with 10pt padding and 8pt gap: a 28pt-tall clipped swatch strip split into five equal sharp bands (theme swatches above), and a meta row with the uppercase 11pt semibold name (tracking 0.8pt) on the left and a 10pt semibold tracking-0.8pt state tag on the right.
+  - Active tile: 2px border in the active theme's focus accent, `surface-container-high` fill, `ACTIVE` tag in the focus accent. Inactive tile: 1px `outline-variant` border, `field_bg` fill, muted `USE` tag. Hover `surface-container-high`, pressed `surface-container-highest`. Clicking anywhere on the tile selects that theme immediately across every view and persists it.
+- **Notification ringtone card (`NOTIFICATION RINGTONE` / `PLAYS ON PHASE COMPLETION`)**:
+  - One row: six equal `1fr` selectable buttons (`GLASS`, `PING`, `HERO`, `SUBMARINE`, `BASSO`, `MUTE`) followed by a fixed 112pt `PREVIEW` button, 8pt gaps, all 36pt tall, 0px radius.
+  - Ringtone button labels are 11pt semibold, tracking 0.9pt, centered. Active selection: 2px focus-accent border, `surface-container-high` fill, `on-surface` ink. Inactive: 1px `outline-variant`, transparent fill, `on-surface-variant` ink; hover `surface-container-high`/`on-surface`; pressed `surface-container-highest`.
+  - `PREVIEW` is outlined in the focus accent with focus-accent ink, 11pt semibold tracking 1.0pt, hover `surface-container-high`/`on-surface`, pressed `surface-container-highest`; it plays the currently selected ringtone immediately without changing the selection. `MUTE` is silent.
+  - Ringtone choices map to macOS system sounds under `/System/Library/Sounds/`: Glass `Glass.aiff`, Ping `Ping.aiff`, Hero `Hero.aiff`, Submarine `Submarine.aiff`, Basso `Basso.aiff`; Mute has no sound path.
+- **Auto-start card (`AUTO-START`)**:
+  - Single row: left column with 13pt semibold `AUTO-START` title and 11pt `WHEN ON, COMPLETING A PHASE STARTS THE NEXT COUNTDOWN` helper in `on-surface-variant`; right-aligned 132×36 square toggle button.
+  - Toggle label is `AUTO: OFF` when off and `AUTO: ON` when on (12pt semibold, tracking 1.0pt). Border is 1px focus accent. ON: focus-accent fill with on-focus ink. OFF: transparent fill with `on-surface-variant` ink. Hover uses focus-hover when ON and `surface-container-high` when OFF; pressed uses the pressed fill. Clicking flips the setting immediately and persists it.
+
 ## 6. Phase states
 
 | State | Eyebrow | Timer starts at | Accent | Round behavior |
@@ -179,7 +222,7 @@ Three equal 0px-radius cards, background `surface-container-low`, 16pt padding, 
 | Short Break | `SHORT BREAK` | 05:00 (300s) | `#1ba28b` | Follows Focus rounds 1–3; completing it increments the round |
 | Long Break | `LONG BREAK` | 15:00 (900s) | `#698afc` | Follows Focus round 4; completing it restarts at Focus round 1 |
 
-All three screens in Stitch use the same layout; only the accent tokens, the eyebrow, the timer value, the active tab, the active card, and the filled pips change.
+All three screens in Stitch use the same layout; only the accent tokens, the eyebrow, the timer value, the active tab, the active card, and the filled pips change. With themes, every token above resolves through the active theme's `Palette`.
 
 ## 7. Interaction model
 
@@ -187,46 +230,49 @@ All three screens in Stitch use the same layout; only the accent tokens, the eye
 - **RESET** (`Reset`): restores the current phase's full duration and pauses. It does not change phase or round.
 - **SKIP PHASE** (`Skip`): immediately advances through the Pomodoro cycle (Focus → Short Break → Focus → … → Long Break after round 4 → Focus round 1), landing paused at the next phase's full duration.
 - **Phase tabs** (`Select(Phase)`): jump to Focus, Short Break, or Long Break, paused at full duration. Picking Long Break shows round 4; leaving Long Break for Focus starts a new cycle at round 1; picking Short Break from Focus keeps the current round.
-- **Auto-transition**: when the countdown reaches 00:00 the next phase is loaded paused at full duration with the round advanced per the cycle above.
+- **Auto-transition**: when the countdown reaches 00:00 the next phase is loaded at full duration with the round advanced per the cycle above. With auto-start OFF (default) the next phase is paused and waits for `Space`/`START`. With auto-start ON the next phase begins counting down immediately under a fresh run token, and the completion alert banner remains until the next user action or dismissal.
 - **Stale ticks**: each start increments a run token; ticks carry that token and are ignored unless the timer is still running under the same token, preventing double-speed ticks after pause/reset/skip/transition.
 - **Duration fields** (`DurationInput(Phase, text)`, `CommitDuration(Phase)`): edit a phase's `MM:SS` draft, commit on Enter or blur with strict parsing and clamping (`00:10` minimum; `120:00` Focus maximum; `60:00` break maximum), and revert invalid text to the previous valid time. Active paused phases update `seconds_left` immediately; running phases keep their remaining time. Switching views commits live drafts.
 - **Duration steppers** (`Adjust(Phase, ±1)`): change one phase's duration by ±60 seconds within its bounds; update `seconds_left` immediately only when that phase is active and paused (see Bottom status strip). `ResetDurations` restores 25:00 / 05:00 / 15:00 (same paused-active rule) and clears drafts.
-- **Completion alert**: reaching `00:00` via a live tick (not `SKIP`) auto-transitions as above and sets the panel flash to the next phase's accent, schedules `ClearFlash(token)` ~1.2s later, plays a subtle native sound and posts a local notification through the isolated effects layer. Sound/notification failures are ignored. Only Focus completions are appended to the session log and saved; break completions still alert but are not logged.
-- **View switching** (`SetView`, `ToggleView`): `TIMER` | `STATS` segmented control switches the main view. `H` (lowercase or Shift+uppercase) and `Tab` toggle the two views. Phase tabs only exist in the Timer view; round tracker stays in the header. Switching to Stats refreshes the local "today" boundary.
+- **Completion alert**: reaching `00:00` via a live tick (not `SKIP`) advances as above, sets the panel flash and the full-width in-app banner to the next phase's accent, schedules `ClearFlash(token)` ~1.2s later, plays the selected completion ringtone (unless `Mute`) and posts a macOS Notification Center banner through the isolated effects layer. Sound/notification failures are ignored. Banner click sends `DismissBanner`; any other user action also clears it, while `ClearFlash` only clears the panel flash. Only Focus completions are appended to the session log and saved; break completions still alert but are not logged. When auto-start is ON, the same completion schedules the next phase's first 1-second tick under the new run token.
+- **View switching** (`SetView`, `CycleView`): the `TIMER` | `STATS` | `SETTINGS` segmented control switches the main view. `H` (lowercase or Shift+uppercase) jumps to Stats; `Tab` cycles Timer → Stats → Settings → Timer. Phase tabs only exist in the Timer view; the round tracker and optional `AUTO` indicator stay in the header. Switching to Stats refreshes the local "today" boundary. Switching views commits any live duration drafts and disarms clear confirmation.
+- **Settings actions** (`SetTheme`, `SetRingtone`, `ToggleAutoStart`, `PreviewRingtone`): theme, ringtone, and auto-start changes update `state.settings`, clear transient flash/banner/confirmation state, and persist via `Effects.save_settings`. `PreviewRingtone` requests an immediate background playback of the current selection (`Mute` is a no-op).
 - **Clear log** (`ClearLog`): first click arms `clear_armed` (button shows `CONFIRM CLEAR?`), second click empties the session list and persists the empty log. Any other interaction or view change disarms it.
-- **Keyboard**: `Space` toggles start/pause; `R` resets; `S` skips; `H` or `Tab` toggles Timer/Stats. Bindings match modifiers exactly, so `Shift+R`, `Shift+S`, and `Shift+H` are bound separately alongside unmodified lowercase keys.
+- **Keyboard**: `Space` toggles start/pause; `R` resets; `S` skips; `H` jumps to Stats; `Tab` cycles Timer → Stats → Settings → Timer. Bindings match modifiers exactly, so `Shift+R`, `Shift+S`, and `Shift+H` are bound separately alongside unmodified lowercase keys.
 - **Hover/pressed feedback**: color-only (surface step changes and ink change); no size, radius, or shadow animation.
 
 ## 7b. Persistence and effects boundary
 
-- `state.blood` stays purely deterministic: no clock, filesystem, process, or UI imports. `update(move State, Msg) -> State` handles timer, duration, view, clear-confirm, flash, and session-log transitions; pure helpers compute `Session` recording, today totals, duration/clock formatting, day tags, and streak.
-- `effects.blood` declares the `Effects` service (`now`, `load_log`, `save_log`, `alert`) with:
-  - `Effects.Live`: local date/time from `std.sys.Clock` + `std.time.local`, JSON log (`{"version":1,"sessions":[…]}`) at `$HOME/Library/Application Support/pomo-app/sessions.json` (dir created on save, malformed/missing file treated as empty), and background `/bin/sh` commands for `afplay /System/Library/Sounds/Tink.aiff` (fallback `osascript -e 'beep'`) plus an `osascript` notification; every failure is swallowed.
-  - `Effects.Quiet`: deterministic no-op/test layer (`now -> (0, 0)`).
-- `main.blood` provides `std.sys.Host`, `Effects.Live`, and `ui.WindowHost`, loads the log and today's day before opening the window, and runs the event loop. `view.on` is the only glue that calls `Effects` when a tick completes a phase, when Stats opens, when a Focus session is recorded, or when the log is cleared; it schedules ticks and `ClearFlash` through `ui.Cmds`.
+- `state.blood` stays purely deterministic: no clock, filesystem, process, or UI imports. `update(move State, Msg) -> State` handles timer, duration, view, settings, clear-confirm, flash, banner, and session-log transitions; pure helpers compute `Session` recording, today totals, duration/clock formatting, day tags, streak, theme/ringtone labels and keys, sound paths, and banner text.
+- `effects.blood` declares the `Effects` service (`now`, `load_log`, `save_log`, `load_settings`, `save_settings`, `preview_ringtone`, `alert(completed, next, ringtone)`) with:
+  - `Effects.Live`: local date/time from `std.sys.Clock` + `std.time.local`; JSON session log (`{"version":1,"sessions":[…]}`) at `$HOME/Library/Application Support/pomo-app/sessions.json`; JSON settings envelope (`{"version":1,"settings":{"theme":…,"ringtone":…,"auto_start":…}}`) at `$HOME/Library/Application Support/pomo-app/settings.json` (directory created on save; missing/corrupt files fall back to log = empty / settings = defaults). Sound and notification use background `/bin/sh` commands so the UI thread never blocks: `preview_ringtone` runs `/usr/bin/afplay /System/Library/Sounds/<Name>.aiff` for the selected sound (no-op for Mute); `alert` plays the selected sound (fallback `osascript -e 'beep'`) and posts an `osascript` `display notification` for the completed/next phase. `Mute` skips the sound, including the beep fallback. Every failure is swallowed.
+  - `Effects.Quiet`: deterministic no-op/test layer (`now -> (0, 0)`, defaults/empty data, no files or sound).
+- `main.blood` provides `std.sys.Host`, `Effects.Live`, and `ui.WindowHost`, loads the session log, persisted settings, and today's day before opening the window, and runs the event loop. `view.on` is the only glue that calls `Effects` when a tick completes a phase (with the selected ringtone), when Stats opens, when settings change, when preview is requested, when a Focus session is recorded, or when the log is cleared; it schedules ticks and `ClearFlash` through `ui.Cmds`.
 
 ## 8. Native window notes and deviations from Stitch
 
 - **Window chrome**: `main.blood` opens a standard `SurfaceMode.Standard` macOS window (960×640) with a transparent full-size content view and hidden title, so the app paints edge-to-edge, uploads the embedded pomegranate logo as the header brand image, and runs the event loop through `Window.run_with`. The native traffic-light buttons overlay the top-left corner; the header reserves a 28pt top strip for them. A truly borderless window is not available through `ui`; `SurfaceMode.FloatingPanel`/`OverlayHud` exist in `ui.app.Runner` but are non-key panels without normal window dragging, so they are intentionally not used. The reserved strip is the only layout deviation from the Stitch canvas.
-- **Logo and macOS bundle**: the attached pomegranate artwork is the app's brand mark. `assets/pomo-logo.png` is the source; `assets/AppIcon-1024.png` is the square transparent master used to generate `AppIcon.icns`. `scripts/package-macos.sh` builds the release binary (`blood build --release`), assembles `dist/Pomo.app` (bundle id `com.lordmodh.pomo`, version `0.1.0`, minimum macOS 15.0, executable `pomo`), ad-hoc signs it, and wraps it into `dist/Pomo-macOS-arm64.dmg` and `dist/Pomo-macOS-arm64.zip`.
+- **Logo and macOS bundle**: the attached pomegranate artwork is the app's brand mark. `assets/pomo-logo.png` is the source; `assets/AppIcon-1024.png` is the square transparent master used to generate `AppIcon.icns`. `scripts/package-macos.sh` builds the release binary (`blood build --release`), assembles `dist/Pomo.app` (bundle id `com.lordmodh.pomo`, version `0.2.0`, minimum macOS 15.0, executable `pomo`), ad-hoc signs it, and wraps it into `dist/Pomo-macOS-arm64.dmg` and `dist/Pomo-macOS-arm64.zip`. The DMG also includes an `/Applications` symlink for drag-to-install. `Casks/pomo.rb` points Homebrew at the `v0.2.0` DMG with its SHA-256.
 - **Fonts**: native system faces stand in for JetBrains Mono, Space Grotesk, and Inter (see §3). Sizes, weights, tracking, casing, and tabular digits match.
 - **Hover/pressed states**: Stitch shows hover styling and a focus ring; the native app implements hover and pressed fills/ink from the same tokens and lets `ui` draw its focus indicator. No visible outline is added to idle controls.
 - **Resizing**: the default window is the designed 960×640. The layout is responsive in width (panel, strip, stats cards, and log stay capped at 896pt and centered); the 448×6 progress bar keeps its designed width and is centered within the panel.
-- **Stitch Stats header**: the generated Stats screen kept the phase tabs in the header; the native app hides phase tabs on Stats so they remain part of the Timer view only (per interaction requirement), while the round tracker stays in the header. The `TIMER | STATS` band matches the Stats screen and is shown on both views.
+- **Stitch Stats/Settings header**: the generated Stats and Settings screens kept the phase tabs in the header; the native app hides phase tabs outside the Timer view so they remain part of the Timer view only, while the round tracker (and optional `AUTO` indicator) stays in the header. The `TIMER | STATS | SETTINGS` band matches the updated Stitch timer screen and is shown on all views.
+- **Completion banner**: the Stitch timer variant shows the banner directly below the header above the view switcher; the native app implements it as a 40pt full-width row that appears only after a completion. `AUTO` appears as a compact text indicator beside the round tracker only when auto-start is enabled.
 - **Session list length**: the Stats log shows the five most recent completed sessions to fit the fixed 960×640 window without scrolling; the full history remains in the state and JSON file and drives all-time day/streak calculations.
 
 ## 9. Implementation map
 
 | File | Responsibility |
 |---|---|
-| `state.blood` | Pure state machine and session-log logic: `Phase`, `View`, `Session`, `Msg`, `State`, durations/bounds, `update`, `record_focus`, today totals, streak, formatting — no UI, clock, filesystem, or process imports |
-| `effects.blood` | Isolated side-effect service (`Effects.Live` JSON persistence + sound/notification; `Effects.Quiet` test layer) |
-| `view.blood` | Design tokens, layout, components, shortcuts, tick scheduling, flash timer, and effects glue (`draw`, `on`) |
+| `state.blood` | Pure state machine and session-log logic: `Phase`, `View`, `Theme`, `Ringtone`, `Settings`, `Session`, `Msg`, `State`, durations/bounds, `update`, auto-start transitions, banner text/state, `record_focus`, today totals, streak, formatting — no UI, clock, filesystem, or process imports |
+| `effects.blood` | Isolated side-effect service (`Effects.Live` JSON log + settings persistence, ringtone preview, alert playback/notification; `Effects.Quiet` test layer) |
+| `view.blood` | Theme palettes, design tokens, layout, components, settings view, completion banner, shortcuts, tick scheduling, flash timer, and effects glue (`draw`, `on`) |
 | `logo_data.blood` | Embedded 64×64 RGBA raster of `assets/pomo-logo.png` (zlib + hex) decoded by `logo_rgba` for the header brand image |
-| `main.blood` | Provides host services + `Effects.Live`, loads the log, uploads the logo, and runs the native 960×640 window via `ui.Window.open` + `Window.run_with` |
-| `state_tests.blood` | Deterministic state-machine, stepper/clamp, log/totals/streak, view, and alert tests |
-| `app_tests.blood` | Headless `ui` tests: logo raster, draw at 960×640, geometry, clicks, steppers, view switch, Stats/clear-log, keyboard, redraws, alert scheduling |
-| `effects_tests.blood` | Session-log JSON envelope round-trip and corrupt-file recovery tests |
+| `main.blood` | Provides host services + `Effects.Live`, loads the log and settings, uploads the logo, and runs the native 960×640 window via `ui.Window.open` + `Window.run_with` |
+| `state_tests.blood` | Deterministic state-machine, stepper/clamp, log/totals/streak, view, theme/ringtone/settings, auto-start, banner, and alert tests |
+| `app_tests.blood` | Headless `ui` tests: logo raster, draw at 960×640, geometry, clicks, steppers, view switcher/cycle, Settings controls, themes, banner, keyboard, redraws, alert/auto-start scheduling |
+| `effects_tests.blood` | Session-log and settings JSON envelope round-trip, live settings persistence, and corrupt-file recovery tests |
 | `assets/pomo-logo.png`, `assets/AppIcon-1024.png` | Source pomegranate logo and square 1024px transparent app-icon master |
 | `scripts/package-macos.sh` | Builds release binary, assembles/signs `dist/Pomo.app` with `Info.plist` + `AppIcon.icns`, creates `.dmg` and `.zip` |
+| `Casks/pomo.rb` | Homebrew Cask pointing at the `v0.2.0` macOS DMG with its SHA-256 |
 | `DESIGN.md` | This specification |

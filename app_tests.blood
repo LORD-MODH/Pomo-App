@@ -88,6 +88,43 @@ fn session_row_id(i: u64) -> ui.Id {
     stats_id().child("session-log").child("row-${i}")
 }
 
+
+fn settings_id() -> ui.Id {
+    root_id().child("main").child("settings")
+}
+
+fn theme_id(key: str) -> ui.Id {
+    settings_id().child("section-theme").child("theme-grid").child("theme-${key}")
+}
+
+fn ringtone_id(key: str) -> ui.Id {
+    settings_id().child("section-ringtone").child("ringtone-grid").child("ringtone-${key}")
+}
+
+fn preview_id() -> ui.Id {
+    settings_id().child("section-ringtone").child("ringtone-grid").child("ringtone-preview")
+}
+
+fn auto_toggle_id() -> ui.Id {
+    settings_id().child("section-auto").child("auto-row").child("auto-toggle")
+}
+
+fn banner_id() -> ui.Id {
+    root_id().child("alert-banner")
+}
+
+fn header_id() -> ui.Id {
+    root_id().child("header")
+}
+
+fn auto_indicator_id() -> ui.Id {
+    root_id().child("header").child("header-row").child("round").child("auto-indicator")
+}
+
+fn view_switcher_id() -> ui.Id {
+    root_id().child("view-switcher")
+}
+
 fn stats_state() -> State {
     // Five completed focus sessions across four active days, two of them today (day 100).
     let s = init()
@@ -181,11 +218,12 @@ test "headless draw lays out the full 960x640 timer inside the window" {
         assert node.role is .TextField
     }
 
-    // Top-level TIMER | STATS segmented band is present and centered on both views.
+    // Top-level TIMER | STATS | SETTINGS segmented band is present and centered on all views.
     let .Some(vt) = w.rect_of(view_tab_id("timer")) else { assert false; return }
     let .Some(vs) = w.rect_of(view_tab_id("stats")) else { assert false; return }
-    assert vt.x < vs.x && vt.h > 30.0 && vt.h < 36.0 && vs.h == vt.h
-    let mid = (vt.x + vs.x + vs.w) / 2.0
+    let .Some(vst) = w.rect_of(view_tab_id("settings")) else { assert false; return }
+    assert vt.x < vs.x && vs.x < vst.x && vt.h > 30.0 && vt.h < 36.0 && vs.h == vt.h && vst.h == vt.h
+    let mid = (vt.x + vst.x + vst.w) / 2.0
     assert mid > 478.0 && mid < 482.0
     // The timer content starts below header + view switcher band.
     assert pr.y > vt.y + vt.h
@@ -253,7 +291,7 @@ test "headless keyboard: SPACE toggles, R resets, S skips" {
     }
 }
 
-test "keyboard H, Shift+H, and Tab toggle Timer/Stats; clicking the view tabs works too" {
+test "keyboard H, Shift+H, and Tab cycle Timer/Stats/Settings; clicking the view tabs works too" {
     provide { Effects.Quiet } {
         let s = init()
         let w = open_scene()
@@ -268,6 +306,14 @@ test "keyboard H, Shift+H, and Tab toggle Timer/Stats; clicking the view tabs wo
         assert w.rect_of(tab_id("focus")) is .None
         assert w.rect_of(stats_id()) is .Some(_)
         assert w.rect_of(view_tab_id("stats")) is .Some(_)
+
+        // Tab -> Settings; phase tabs stay hidden and the settings sections appear.
+        w.input_with(mut s, .Key { key: ui.KeyIn.Tab, mods: ui.Mods {} }, test_draw, on)
+        assert s.view == View.Settings
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(root_id().child("main").child("settings")) is .Some(_)
+        assert w.rect_of(stats_id()) is .None
 
         // Tab -> Timer again; phase tabs return.
         w.input_with(mut s, .Key { key: ui.KeyIn.Tab, mods: ui.Mods {} }, test_draw, on)
@@ -672,4 +718,226 @@ test "headless redraw renders every phase and round without stale layout" {
     w.invalidate()
     let _ = w.step_with(stats_state(), mut sh, ui.OutlineText {}, test_draw)
     assert w.rect_of(clear_log_id()) is .Some(_)
+}
+
+test "design rule: all four theme palettes are distinct and render every view" {
+    let expected_surface = [0x121316u32, 0x1A1B26u32, 0x080808u32, 0xF4F1EAu32]
+    let ts = themes()
+    for i in 0..4u64 {
+        let pal = palette(ts[i])
+        assert pal.surface == expected_surface[i]
+        assert pal.focus != pal.short && pal.short != pal.long
+        assert pal.on_surface != pal.surface && pal.on_surface_variant != pal.surface
+        assert pal.focus != pal.focus_on && pal.short != pal.short_on && pal.long != pal.long_on
+        let sw = theme_swatches(ts[i])
+        assert sw[0] == pal.surface && sw[2] == pal.focus && sw[3] == pal.short && sw[4] == pal.long
+    }
+
+    let w = open_scene()
+    let sh = ui.FakeShell {}
+    let views: [View; 3] = [View.Timer, View.Stats, View.Settings]
+    for theme in themes() {
+        for view in views {
+            let st = State {
+                view
+                settings: Settings { theme, ..Settings {} }
+                today_day: 100i64
+                ..init()
+            }
+            w.invalidate()
+            let k = w.step_with(st, mut sh, ui.OutlineText {}, test_draw)
+            assert !(k is .Idle)
+            assert w.rect_of(root_id()) is .Some(_)
+            assert w.rect_of(view_switcher_id()) is .Some(_)
+        }
+    }
+}
+
+test "settings screen lays out theme picker, ringtone grid, and auto-start within the window" {
+    provide { Effects.Quiet } {
+        let s = State { view: View.Settings, ..init() }
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let k = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert !(k is .Idle)
+        assert w.rect_of(settings_id()) is .Some(_)
+
+        // Theme picker: four sharp tiles in one row, with the active one marked.
+        let keys = ["brutalist-dark", "tokyo-night", "monochrome", "light-paper"]
+        for i in 0..4u64 {
+            let .Some(r) = w.rect_of(theme_id(keys[i])) else { assert false; return }
+            assert r.w > 180.0 && r.w < 230.0 && r.h > 60.0 && r.x >= 31.0 && r.x + r.w <= 930.0
+            if i > 0u64 {
+                let .Some(prev) = w.rect_of(theme_id(keys[i - 1u64])) else { assert false; return }
+                assert r.x > prev.x && r.y == prev.y
+            }
+            let .Some(node) = w.a11y.node(theme_id(keys[i])) else { assert false; return }
+            assert node.role is .Button
+        }
+        // Ringtone selector: six buttons plus PREVIEW in a single row.
+        let rkeys = ["glass", "ping", "hero", "submarine", "basso", "mute"]
+        for i in 0..6u64 {
+            let .Some(r) = w.rect_of(ringtone_id(rkeys[i])) else { assert false; return }
+            assert r.w > 80.0 && r.h > 34.0 && r.h < 38.0
+            if i > 0u64 {
+                let .Some(prev) = w.rect_of(ringtone_id(rkeys[i - 1u64])) else { assert false; return }
+                assert r.x > prev.x && r.y == prev.y
+            }
+        }
+        let .Some(pv) = w.rect_of(preview_id()) else { assert false; return }
+        let .Some(last_rt) = w.rect_of(ringtone_id("mute")) else { assert false; return }
+        assert pv.x > last_rt.x && pv.y == last_rt.y && pv.w > 105.0 && pv.w < 118.0
+        // Auto-start card and toggle sit below the other two sections and inside 640pt.
+        let .Some(at) = w.rect_of(auto_toggle_id()) else { assert false; return }
+        let .Some(theme) = w.rect_of(theme_id("light-paper")) else { assert false; return }
+        assert at.y > theme.y + theme.h && at.h > 34.0 && at.h < 38.0
+        assert at.x + at.w <= 929.0 && at.y + at.h <= WINDOW_H
+        assert w.rect_of(root_id().child("main").child("settings").child("section-auto")) is .Some(_)
+        // No timer panel or phase tabs appear on Settings.
+        assert w.rect_of(timer_content_id()) is .None
+        assert w.rect_of(tab_id("focus")) is .None
+
+        // Clicking every theme updates the setting immediately.
+        w.input_with(mut s, .Activate { id: theme_id("tokyo-night") }, test_draw, on)
+        assert s.view == View.Settings && s.settings.theme == .TokyoNight
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: theme_id("monochrome") }, test_draw, on)
+        assert s.settings.theme == .Monochrome
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: theme_id("light-paper") }, test_draw, on)
+        assert s.settings.theme == .LightPaper
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: theme_id("brutalist-dark") }, test_draw, on)
+        assert s.settings.theme == .BrutalistDark
+
+        // Ringtone selection, including Mute, and PREVIEW leaves the selection intact.
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: ringtone_id("hero") }, test_draw, on)
+        assert s.settings.ringtone == .Hero
+        w.input_with(mut s, .Activate { id: ringtone_id("mute") }, test_draw, on)
+        assert s.settings.ringtone == .Mute
+        w.input_with(mut s, .Activate { id: preview_id() }, test_draw, on)
+        assert s.settings.ringtone == .Mute && s.settings.theme == .BrutalistDark
+
+        // Auto-start toggle flips the persisted setting and shows the header indicator.
+        assert !s.settings.auto_start
+        w.input_with(mut s, .Activate { id: auto_toggle_id() }, test_draw, on)
+        assert s.settings.auto_start
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: view_tab_id("timer") }, test_draw, on)
+        assert s.view == View.Timer
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(auto_indicator_id()) is .Some(_)
+        assert w.rect_of(view_tab_id("settings")) is .Some(_)
+
+        // Returning to Settings and toggling AUTO off removes the indicator.
+        w.input_with(mut s, .Activate { id: view_tab_id("settings") }, test_draw, on)
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: auto_toggle_id() }, test_draw, on)
+        assert !s.settings.auto_start
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, .Activate { id: view_tab_id("timer") }, test_draw, on)
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(auto_indicator_id()) is .None
+    }
+}
+
+test "completion banner sits directly below the header, dismisses on click, and auto-start schedules the next tick" {
+    provide { Effects.Quiet } {
+        let flash_delay = std.time.millis(1200).ns.to_u64()
+        let one_second = std.time.millis(1000).ns.to_u64()
+        let s = State {
+            phase: .Focus
+            remaining: 1u32
+            running: true
+            round: 1u32
+            run_id: 3u64
+            settings: Settings { auto_start: true, ..Settings {} }
+        }
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(banner_id()) is .None
+
+        let c = ui.Cmds.new<Msg>()
+        let c = on(mut s, .Tick(3u64), move c)
+        assert s.phase == Phase.ShortBreak && s.running && s.run_id == 4u64
+        assert s.banner_phase == .Some(Phase.ShortBreak) && s.flash_phase == .Some(Phase.ShortBreak)
+        // Auto-start ON queues the next 1s tick under the new run id plus the 1.2s flash clear.
+        assert c.len() == 2u64
+        let .Some(first) = c.pop() else { assert false; return }
+        let ok_tick = match move first {
+            .After { delay_ns, msg } => delay_ns == one_second && msg == Msg.Tick(4u64)
+            _ => false
+        }
+        let .Some(second) = c.pop() else { assert false; return }
+        let ok_flash = match move second {
+            .After { delay_ns, msg } => delay_ns == flash_delay && msg == Msg.ClearFlash(1u64)
+            _ => false
+        }
+        assert ok_tick && ok_flash && c.is_empty()
+
+        // Banner draws full-width directly below the header, above the view switcher.
+        w.invalidate()
+        let k = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert !(k is .Idle)
+        let .Some(hr) = w.rect_of(header_id()) else { assert false; return }
+        let .Some(br) = w.rect_of(banner_id()) else { assert false; return }
+        let .Some(vr) = w.rect_of(view_switcher_id()) else { assert false; return }
+        assert br.w > 959.0 && br.h > 39.0 && br.h < 41.0
+        assert br.x == 0.0 && br.y >= hr.y + hr.h - 1.0 && br.y <= hr.y + hr.h + 1.0
+        assert vr.y >= br.y + br.h - 1.0
+        let msg_spoken = w.a11y.speak(banner_id().child("alert-message"))
+        assert msg_spoken.contains("FOCUS COMPLETE") && msg_spoken.contains("SHORT BREAK READY")
+        assert w.a11y.speak(banner_id().child("alert-dismiss")).contains("CLICK TO DISMISS")
+        // Timer content still fits below the extra 40pt banner.
+        let .Some(pr) = w.rect_of(timer_content_id().child("panel")) else { assert false; return }
+        assert pr.y + pr.h < WINDOW_H
+
+        // Clicking the banner dismisses it; redraw removes it and the timer content expands.
+        w.input_with(mut s, .Activate { id: banner_id() }, test_draw, on)
+        assert s.banner_phase is .None
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(banner_id()) is .None
+    }
+}
+
+test "banner text follows the upcoming phase and clears on the next click or key action" {
+    provide { Effects.Quiet } {
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let auto = Settings { auto_start: true, ..Settings {} }
+
+        // Focus round 4 completion offers Long Break in the blue accent.
+        let focus4 = State { settings: auto, phase: .Focus, remaining: 1u32, running: true, round: 4u32, run_id: 2u64 }
+        let long = update(focus4, .Tick(2u64))
+        assert long.phase == Phase.LongBreak && long.banner_phase == .Some(Phase.LongBreak)
+        w.invalidate()
+        let _ = w.step_with(long.clone(), mut sh, ui.OutlineText {}, test_draw)
+        let .Some(br) = w.rect_of(banner_id()) else { assert false; return }
+        assert br.h > 39.0
+        let long_spoken = w.a11y.speak(banner_id().child("alert-message"))
+        assert long_spoken.contains("FOCUS COMPLETE") && long_spoken.contains("LONG BREAK READY")
+
+        // Break completion offers Focus; pressing Space (toggle) clears the banner.
+        let brk = State { settings: auto, phase: .ShortBreak, remaining: 1u32, running: true, round: 1u32, run_id: 5u64 }
+        let cur = update(brk, .Tick(5u64))
+        assert cur.phase == Phase.Focus && cur.banner_phase == .Some(Phase.Focus)
+        w.invalidate()
+        let _ = w.step_with(cur.clone(), mut sh, ui.OutlineText {}, test_draw)
+        let break_spoken = w.a11y.speak(banner_id().child("alert-message"))
+        assert break_spoken.contains("BREAK OVER") && break_spoken.contains("FOCUS READY")
+        w.input_with(mut cur, .Key { key: ui.KeyIn.Space, mods: ui.Mods {} }, test_draw, on)
+        assert cur.banner_phase is .None && !cur.running
+    }
 }

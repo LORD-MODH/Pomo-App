@@ -10,6 +10,13 @@ struct LogDoc {
     sessions: Vec<Session> = Vec.new()
 }
 
+/// The on-disk JSON envelope for persisted settings.
+@derive(Copy, std.Json)
+struct SettingsDoc {
+    version: u32 = 1u32
+    settings: Settings = Settings {}
+}
+
 /// Side-effect boundary for the app. Every method is best-effort and must not crash the UI.
 pub service Effects {
     /// Local calendar day (days since 1970-01-01) and local minute of day.
@@ -18,8 +25,14 @@ pub service Effects {
     fn load_log() -> Vec<Session>
     /// Persist the complete session list.
     fn save_log(sessions: Vec<Session>)
-    /// Play the completion sound and post the local notification for a phase completion.
-    fn alert(completed: Phase, next: Phase)
+    /// Load persisted settings, treating a missing/corrupt file as defaults.
+    fn load_settings() -> Settings
+    /// Persist the complete settings record.
+    fn save_settings(settings: Settings)
+    /// Play the selected ringtone immediately; Mute is silent.
+    fn preview_ringtone(ringtone: Ringtone)
+    /// Play the selected completion ringtone and post the local notification.
+    fn alert(completed: Phase, next: Phase, ringtone: Ringtone)
 }
 
 /// Deterministic no-op layer used by headless tests: epoch day 0, minute 0, no files or sound.
@@ -27,13 +40,18 @@ pub layer Effects.Quiet: Effects {
     fn now() -> (i64, u32) { (0i64, 0u32) }
     fn load_log() -> Vec<Session> { Vec.new() }
     fn save_log(sessions: Vec<Session>) { let _ = sessions }
-    fn alert(completed: Phase, next: Phase) {
+    fn load_settings() -> Settings { Settings {} }
+    fn save_settings(settings: Settings) { let _ = settings }
+    fn preview_ringtone(ringtone: Ringtone) { let _ = ringtone }
+    fn alert(completed: Phase, next: Phase, ringtone: Ringtone) {
         let _ = completed
         let _ = next
+        let _ = ringtone
     }
 }
 
 const SESSIONS_FILE: str = "sessions.json"
+const SETTINGS_FILE: str = "settings.json"
 const DATA_DIR_NAME: str = "pomo-app"
 
 fn data_dir() -> Option<str> needs { std.sys.Env } {
@@ -54,6 +72,13 @@ fn data_dir() -> Option<str> needs { std.sys.Env } {
 fn sessions_path() -> Option<str> needs { std.sys.Env } {
     match data_dir() {
         .Some(dir) => .Some(std.path.join(dir, SESSIONS_FILE))
+        .None => .None,
+    }
+}
+
+fn settings_path() -> Option<str> needs { std.sys.Env } {
+    match data_dir() {
+        .Some(dir) => .Some(std.path.join(dir, SETTINGS_FILE))
         .None => .None,
     }
 }
@@ -106,14 +131,71 @@ pub layer Effects.Live: Effects needs { std.sys.Fs, std.sys.Env, std.sys.Clock, 
         }
     }
 
-    fn alert(completed: Phase, next: Phase) {
+    fn load_settings() -> Settings {
+        let path = match settings_path() {
+            .Some(p) => p,
+            .None => return Settings {},
+        }
+        try {
+            let text = std.sys.Fs.read_text(path)?
+            let doc: SettingsDoc = std.json.decode<SettingsDoc>(text)?
+            doc.settings
+        } catch {
+            std.sys.IoError { .. } => Settings {},
+            std.Malformed { .. } => Settings {},
+            std.json.Bad { .. } => Settings {},
+        }
+    }
+
+    fn save_settings(settings: Settings) {
+        let dir = match data_dir() {
+            .Some(d) => d,
+            .None => return,
+        }
+        let _ = try {
+            std.sys.Fs.make_dir_all(dir)?
+            let doc = SettingsDoc { version: 1u32, settings }
+            let text = std.json.encode(doc)
+            let path = std.path.join(dir, SETTINGS_FILE)
+            std.sys.write_text(path, text)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+    }
+
+    fn preview_ringtone(ringtone: Ringtone) {
+        if !(std.os.target() is .MacOs) {
+            return
+        }
+        let path = match ringtone.sound_path() {
+            .Some(p) => p
+            .None => return,
+        }
+        // Background so the UI thread never blocks on audio; Mute returns above.
+        let script = "(/usr/bin/afplay ${path} >/dev/null 2>&1) &"
+        let cmd = std.sys.command("/bin/sh")
+        std.sys.arg(mut cmd, "-c")
+        std.sys.arg(mut cmd, script)
+        cmd.stdout = std.sys.Stream.Null
+        cmd.stderr = std.sys.Stream.Null
+        let _ = try {
+            std.sys.Process.run(cmd)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+            std.sys.Nonzero { .. } => false,
+        }
+    }
+
+    fn alert(completed: Phase, next: Phase, ringtone: Ringtone) {
         if !(std.os.target() is .MacOs) {
             return
         }
         let title: str = match completed {
-            .Focus => "Focus complete",
-            .ShortBreak => "Short break complete",
-            .LongBreak => "Long break complete",
+            .Focus => "Focus complete"
+            .ShortBreak => "Short break complete"
+            .LongBreak => "Long break complete"
         }
         let body: str = match completed {
             .Focus => match next {
@@ -125,8 +207,12 @@ pub layer Effects.Live: Effects needs { std.sys.Fs, std.sys.Env, std.sys.Clock, 
             .LongBreak => "Ready to focus?",
         }
         // Background both commands so the UI thread never waits on audio or notification
-        // delivery; redirection hides all output and missing binaries fall back to `beep`.
-        let script = "(/usr/bin/afplay /System/Library/Sounds/Tink.aiff >/dev/null 2>&1 || /usr/bin/osascript -e 'beep' >/dev/null 2>&1) & /usr/bin/osascript -e 'display notification \"${body}\" with title \"${title}\" subtitle \"POMO\"' >/dev/null 2>&1 &"
+        // delivery; redirection hides all output. Mute skips the sound entirely.
+        let sound = match ringtone.sound_path() {
+            .Some(path) => "(/usr/bin/afplay ${path} >/dev/null 2>&1 || /usr/bin/osascript -e 'beep' >/dev/null 2>&1) & "
+            .None => ""
+        }
+        let script = "${sound}/usr/bin/osascript -e 'display notification \"${body}\" with title \"${title}\" subtitle \"POMO\"' >/dev/null 2>&1 &"
         let cmd = std.sys.command("/bin/sh")
         std.sys.arg(mut cmd, "-c")
         std.sys.arg(mut cmd, script)

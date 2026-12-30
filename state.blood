@@ -31,11 +31,114 @@ pub enum Phase {
     LongBreak
 }
 
-/// Top-level screen selected by the TIMER | STATS switcher.
+/// Top-level screen selected by the TIMER | STATS | SETTINGS switcher.
 @derive(Eq, Show, Copy)
 pub enum View {
     Timer
     Stats
+    Settings
+}
+
+/// Selectable color palette, persisted in `settings.json`.
+@derive(Eq, Show, Copy, std.Json)
+pub enum Theme {
+    BrutalistDark
+    TokyoNight
+    Monochrome
+    LightPaper
+}
+
+/// Selectable completion ringtone (macOS system sounds plus Mute), persisted in `settings.json`.
+@derive(Eq, Show, Copy, std.Json)
+pub enum Ringtone {
+    Glass
+    Ping
+    Hero
+    Submarine
+    Basso
+    Mute
+}
+
+/// Persisted user settings: theme, completion ringtone, and auto-start behavior.
+@derive(Eq, Show, Copy, std.Json)
+pub struct Settings {
+    pub theme: Theme = Theme.BrutalistDark
+    pub ringtone: Ringtone = Ringtone.Glass
+    pub auto_start: bool = false
+}
+
+/// All four themes in display order.
+pub fn themes() -> [Theme; 4] {
+    [Theme.BrutalistDark, Theme.TokyoNight, Theme.Monochrome, Theme.LightPaper]
+}
+
+/// All six ringtone choices in display order.
+pub fn ringtones() -> [Ringtone; 6] {
+    [Ringtone.Glass, Ringtone.Ping, Ringtone.Hero, Ringtone.Submarine, Ringtone.Basso, Ringtone.Mute]
+}
+
+/// Display label for a theme.
+pub fn Theme.label(t: Theme) -> str {
+    match t {
+        .BrutalistDark => "BRUTALIST DARK"
+        .TokyoNight => "TOKYO NIGHT"
+        .Monochrome => "MONOCHROME"
+        .LightPaper => "LIGHT PAPER"
+    }
+}
+
+/// Stable key used for theme option node ids and tests.
+pub fn Theme.key(t: Theme) -> str {
+    match t {
+        .BrutalistDark => "brutalist-dark"
+        .TokyoNight => "tokyo-night"
+        .Monochrome => "monochrome"
+        .LightPaper => "light-paper"
+    }
+}
+
+/// Display label for a ringtone.
+pub fn Ringtone.label(r: Ringtone) -> str {
+    match r {
+        .Glass => "GLASS"
+        .Ping => "PING"
+        .Hero => "HERO"
+        .Submarine => "SUBMARINE"
+        .Basso => "BASSO"
+        .Mute => "MUTE"
+    }
+}
+
+/// Stable key used for ringtone option node ids and tests.
+pub fn Ringtone.key(r: Ringtone) -> str {
+    match r {
+        .Glass => "glass"
+        .Ping => "ping"
+        .Hero => "hero"
+        .Submarine => "submarine"
+        .Basso => "basso"
+        .Mute => "mute"
+    }
+}
+
+/// macOS built-in sound name under `/System/Library/Sounds/`, or `.None` for Mute.
+pub fn Ringtone.sound_name(r: Ringtone) -> Option<str> {
+    match r {
+        .Glass => .Some("Glass")
+        .Ping => .Some("Ping")
+        .Hero => .Some("Hero")
+        .Submarine => .Some("Submarine")
+        .Basso => .Some("Basso")
+        .Mute => .None
+    }
+}
+
+/// Full path to the system sound file for `r`, or `.None` when muted.
+pub fn Ringtone.sound_path(r: Ringtone) -> Option<str> {
+    match r.sound_name() {
+        .Some(name) => .Some("/System/Library/Sounds/${name}.aiff")
+        .None => .None,
+    }
 }
 
 /// One completed focus session in the local-time session log.
@@ -72,10 +175,20 @@ pub enum Msg {
     CommitDuration(Phase)
     /// Restore Focus / Short Break / Long Break durations to 25:00 / 05:00 / 15:00.
     ResetDurations
-    /// Select the Timer or Stats top-level view.
+    /// Select the Timer, Stats, or Settings top-level view.
     SetView(View)
-    /// Toggle between Timer and Stats (H or Tab).
-    ToggleView
+    /// Cycle Timer -> Stats -> Settings -> Timer (Tab).
+    CycleView
+    /// Select the active color theme.
+    SetTheme(Theme)
+    /// Select the completion ringtone (including Mute).
+    SetRingtone(Ringtone)
+    /// Toggle auto-start of the next phase on completion.
+    ToggleAutoStart
+    /// Play the currently selected ringtone immediately for preview.
+    PreviewRingtone
+    /// Dismiss the in-app completion alert banner.
+    DismissBanner
     /// Arm or confirm the two-click CLEAR LOG action.
     ClearLog
     /// Clear the completion flash if its token still matches the latest completion.
@@ -109,10 +222,14 @@ pub struct State {
     pub long_draft: Option<str> = .None
     /// Active top-level view.
     pub view: View = View.Timer
+    /// Persisted user preferences: theme, completion ringtone, auto-start.
+    pub settings: Settings = Settings {}
     /// Whether CLEAR LOG is waiting for its second confirming click.
     pub clear_armed: bool = false
     /// Phase accent to flash on the timer panel after a completion, if any.
     pub flash_phase: Option<Phase> = .None
+    /// Upcoming phase accent for the in-app completion alert banner; cleared on dismiss/action.
+    pub banner_phase: Option<Phase> = .None
     /// Incremented on every completion so stale ClearFlash timers cannot cancel a newer flash.
     pub flash_seq: u64 = 0u64
     /// Local "today" day number used by Stats totals and streak/tag formatting.
@@ -252,19 +369,19 @@ pub fn update(move s: State, msg: Msg) -> State {
     match msg {
         .Toggle => {
             if s.running {
-                State { running: false, flash_phase: .None, clear_armed: false, ..s }
+                State { running: false, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s }
             } else {
                 let next_run = s.run_id + 1u64
-                State { running: true, run_id: next_run, flash_phase: .None, clear_armed: false, ..s }
+                State { running: true, run_id: next_run, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s }
             }
         }
         .Reset => {
             let rem = s.phase_seconds(s.phase)
-            State { remaining: rem, running: false, flash_phase: .None, clear_armed: false, ..s }
+            State { remaining: rem, running: false, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s }
         }
         .Skip => {
-            let next = advance(s)
-            State { flash_phase: .None, clear_armed: false, ..next }
+            let next = advance(s, false)
+            State { flash_phase: .None, banner_phase: .None, clear_armed: false, ..next }
         }
         .Select(p) => select(s, p),
         .Tick(token) => {
@@ -274,12 +391,13 @@ pub fn update(move s: State, msg: Msg) -> State {
             if s.remaining > 1u32 {
                 State { remaining: s.remaining - 1u32, ..s }
             } else {
-                // 00:00 reached: auto-transition to the next phase, paused and ready, and flash
-                // the panel in the next phase's accent.
-                let next = advance(s)
+                // 00:00 reached: advance to the next phase, paused unless auto-start is ON, and
+                // show both the panel flash and the in-app completion alert banner.
+                let auto = s.settings.auto_start
+                let next = advance(s, auto)
                 let seq = next.flash_seq + 1u64
                 let next_phase = next.phase
-                State { flash_phase: .Some(next_phase), flash_seq: seq, ..next }
+                State { flash_phase: .Some(next_phase), banner_phase: .Some(next_phase), flash_seq: seq, ..next }
             }
         }
         .Adjust(phase, delta) => adjust(s, phase, delta),
@@ -288,24 +406,48 @@ pub fn update(move s: State, msg: Msg) -> State {
         .ResetDurations => reset_durations(s),
         .SetView(v) => {
             let committed = commit_all_durations(s)
-            State { view: v, clear_armed: false, flash_phase: .None, ..committed }
+            State { view: v, clear_armed: false, flash_phase: .None, banner_phase: .None, ..committed }
         }
-        .ToggleView => {
+        .CycleView => {
             let v = match s.view {
                 .Timer => View.Stats
-                .Stats => View.Timer
+                .Stats => View.Settings
+                .Settings => View.Timer
             }
             let committed = commit_all_durations(s)
-            State { view: v, clear_armed: false, flash_phase: .None, ..committed }
+            State { view: v, clear_armed: false, flash_phase: .None, banner_phase: .None, ..committed }
         }
+        .SetTheme(theme) => State {
+            settings: Settings { theme, ..s.settings }
+            flash_phase: .None
+            banner_phase: .None
+            clear_armed: false
+            ..s
+        },
+        .SetRingtone(ringtone) => State {
+            settings: Settings { ringtone, ..s.settings }
+            flash_phase: .None
+            banner_phase: .None
+            clear_armed: false
+            ..s
+        },
+        .ToggleAutoStart => State {
+            settings: Settings { auto_start: !s.settings.auto_start, ..s.settings }
+            flash_phase: .None
+            banner_phase: .None
+            clear_armed: false
+            ..s
+        },
+        .PreviewRingtone => State { flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .DismissBanner => State { banner_phase: .None, ..s },
         .ClearLog => {
             if s.sessions.len() == 0u64 {
-                State { clear_armed: false, flash_phase: .None, ..s }
+                State { clear_armed: false, flash_phase: .None, banner_phase: .None, ..s }
             } else if s.clear_armed {
                 let empty: Vec<Session> = Vec.new()
-                State { sessions: empty, clear_armed: false, flash_phase: .None, ..s }
+                State { sessions: empty, clear_armed: false, flash_phase: .None, banner_phase: .None, ..s }
             } else {
-                State { clear_armed: true, flash_phase: .None, ..s }
+                State { clear_armed: true, flash_phase: .None, banner_phase: .None, ..s }
             }
         }
         .ClearFlash(token) => {
@@ -332,18 +474,18 @@ fn adjust(move s: State, phase: Phase, delta: i32) -> State {
     let active_paused = (phase == s.phase) && !s.running
     let new_rem = if active_paused { ns } else { s.remaining }
     match phase {
-        .Focus => State { focus_seconds: ns, focus_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
-        .ShortBreak => State { short_seconds: ns, short_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
-        .LongBreak => State { long_seconds: ns, long_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+        .Focus => State { focus_seconds: ns, focus_draft: .None, remaining: new_rem, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .ShortBreak => State { short_seconds: ns, short_draft: .None, remaining: new_rem, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .LongBreak => State { long_seconds: ns, long_draft: .None, remaining: new_rem, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
     }
 }
 
 /// Store live `MM:SS` draft text without changing the committed duration or countdown.
 fn edit_duration(move s: State, phase: Phase, move text: str) -> State {
     match phase {
-        .Focus => State { focus_draft: .Some(move text), flash_phase: .None, clear_armed: false, ..s },
-        .ShortBreak => State { short_draft: .Some(move text), flash_phase: .None, clear_armed: false, ..s },
-        .LongBreak => State { long_draft: .Some(move text), flash_phase: .None, clear_armed: false, ..s },
+        .Focus => State { focus_draft: .Some(move text), flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .ShortBreak => State { short_draft: .Some(move text), flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .LongBreak => State { long_draft: .Some(move text), flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
     }
 }
 
@@ -354,7 +496,7 @@ fn commit_duration(move s: State, phase: Phase) -> State {
     let draft = s.draft_of(phase)
     let text = match draft {
         .Some(t) => t,
-        .None => return s,
+        .None => return State { flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
     }
     let parsed = parse_duration(phase, text)
     let next_seconds = match parsed {
@@ -364,17 +506,17 @@ fn commit_duration(move s: State, phase: Phase) -> State {
     let active_paused = (phase == s.phase) && !s.running
     let new_rem = if active_paused { next_seconds } else { s.remaining }
     match phase {
-        .Focus => State { focus_seconds: next_seconds, focus_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
-        .ShortBreak => State { short_seconds: next_seconds, short_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
-        .LongBreak => State { long_seconds: next_seconds, long_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+        .Focus => State { focus_seconds: next_seconds, focus_draft: .None, remaining: new_rem, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .ShortBreak => State { short_seconds: next_seconds, short_draft: .None, remaining: new_rem, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .LongBreak => State { long_seconds: next_seconds, long_draft: .None, remaining: new_rem, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
     }
 }
 
 fn clear_draft(move s: State, phase: Phase) -> State {
     match phase {
-        .Focus => State { focus_draft: .None, ..s },
-        .ShortBreak => State { short_draft: .None, ..s },
-        .LongBreak => State { long_draft: .None, ..s },
+        .Focus => State { focus_draft: .None, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .ShortBreak => State { short_draft: .None, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
+        .LongBreak => State { long_draft: .None, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s },
     }
 }
 
@@ -399,32 +541,35 @@ fn reset_durations(move s: State) -> State {
         long_draft: .None
         remaining: new_rem
         flash_phase: .None
+        banner_phase: .None
         clear_armed: false
         ..s
     }
 }
 
-/// Move to the next phase in the Pomodoro cycle and pause at its configured full duration.
-/// Skipping uses the same cycle as a completed phase, so round progress stays consistent.
-fn advance(move s: State) -> State {
+/// Move to the next phase in the Pomodoro cycle. `auto_start` is true only for a phase
+/// completion with auto-start ON: the next phase begins immediately under a fresh run token.
+/// Skipping uses the same cycle as a completed phase, always paused.
+fn advance(move s: State, auto_start: bool) -> State {
+    let next_run = if auto_start { s.run_id + 1u64 } else { s.run_id }
     match s.phase {
         .Focus => {
             if s.round >= ROUNDS_PER_CYCLE {
                 let rem = s.long_seconds
-                State { phase: .LongBreak, remaining: rem, running: false, ..s }
+                State { phase: .LongBreak, remaining: rem, running: auto_start, run_id: next_run, ..s }
             } else {
                 let rem = s.short_seconds
-                State { phase: .ShortBreak, remaining: rem, running: false, ..s }
+                State { phase: .ShortBreak, remaining: rem, running: auto_start, run_id: next_run, ..s }
             }
         }
         .ShortBreak => {
             let next_round = if s.round < ROUNDS_PER_CYCLE { s.round + 1u32 } else { ROUNDS_PER_CYCLE }
             let rem = s.focus_seconds
-            State { phase: .Focus, remaining: rem, running: false, round: next_round, ..s }
+            State { phase: .Focus, remaining: rem, running: auto_start, run_id: next_run, round: next_round, ..s }
         }
         .LongBreak => {
             let rem = s.focus_seconds
-            State { phase: .Focus, remaining: rem, running: false, round: 1u32, ..s }
+            State { phase: .Focus, remaining: rem, running: auto_start, run_id: next_run, round: 1u32, ..s }
         }
     }
 }
@@ -440,7 +585,16 @@ fn select(move s: State, p: Phase) -> State {
         s.round
     }
     let rem = s.phase_seconds(p)
-    State { phase: p, remaining: rem, running: false, round, flash_phase: .None, clear_armed: false, ..s }
+    State { phase: p, remaining: rem, running: false, round, flash_phase: .None, banner_phase: .None, clear_armed: false, ..s }
+}
+
+/// Message shown in the in-app completion alert banner for the upcoming phase.
+pub fn alert_banner_text(next: Phase) -> str {
+    match next {
+        .ShortBreak => "FOCUS COMPLETE — SHORT BREAK READY"
+        .LongBreak => "FOCUS COMPLETE — LONG BREAK READY"
+        .Focus => "BREAK OVER — FOCUS READY"
+    }
 }
 
 /// Append one completed Focus session to the pure log.

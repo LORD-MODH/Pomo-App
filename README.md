@@ -1,6 +1,6 @@
 # POMO — Native Pomodoro Timer
 
-POMO is a native desktop Pomodoro timer for macOS, written in [Blood](https://bloodlang.dev) with the Blood `ui` toolkit. It pairs a 25/5/15 focus cycle with a strictly square, dark, high-contrast interface: coral Focus, teal Short Break, periwinkle Long Break. Editable `MM:SS` duration fields, per-phase minute steppers, completion alerts, and a local session log with daily stats are built in.
+POMO is a native desktop Pomodoro timer for macOS, written in [Blood](https://bloodlang.dev) with the Blood `ui` toolkit. It pairs a 25/5/15 focus cycle with a strictly square, high-contrast interface, four live themes, completion ringtones, an in-app completion alert banner, and a local session log with daily stats.
 
 **Latest release:** [https://github.com/LORD-MODH/Pomo-App/releases/latest](https://github.com/LORD-MODH/Pomo-App/releases/latest)
 
@@ -13,9 +13,12 @@ POMO is a native desktop Pomodoro timer for macOS, written in [Blood](https://bl
   - Editing the active paused phase updates the countdown immediately. Edits made while the phase is running apply on the next **Reset** or phase transition.
 - **`- [N MIN] +` steppers** — Step each phase by whole minutes while keeping any second precision already set.
 - **`RESET DEFAULTS (25/5/15)`** — Restores `25:00`, `05:00`, and `15:00` and clears live edits.
-- **Quiet completion feedback** — At `00:00` the timer advances to the next phase, briefly tints the panel in that phase's accent, plays a sound, and posts a macOS notification. Completed Focus sessions are logged.
-- **Stats view** — `TIMER | STATS` switches between the timer and a summary of today's Focus sessions, focused minutes, day streak, and the five most recent sessions. `CLEAR LOG` requires two clicks to confirm.
-- **Persistent local log** — Focus sessions are saved as JSON at `~/Library/Application Support/pomo-app/sessions.json`.
+- **Completion alert banner** — At `00:00` a sharp, full-width banner appears directly below the header in the upcoming phase's accent (`FOCUS COMPLETE — SHORT BREAK READY`, `FOCUS COMPLETE — LONG BREAK READY`, or `BREAK OVER — FOCUS READY`). It stays until clicked or the next action; the timer panel also briefly tints in that accent.
+- **Notification ringtone picker** — Choose `GLASS`, `PING`, `HERO`, `SUBMARINE`, `BASSO`, or `MUTE` on the Settings screen, with a compact `PREVIEW` button. The selected macOS system sound plays on phase completion through background `afplay`; `MUTE` disables sound. A macOS Notification Center banner is also posted (failures are ignored silently).
+- **Auto-start** — Turn `AUTO: OFF` to have phase completion pause at the next phase and wait for `SPACE`/`START` (default), or `AUTO: ON` to begin the next countdown immediately. A compact `AUTO` indicator appears beside the round tracker while enabled.
+- **Four live themes** — `BRUTALIST DARK` (default), `TOKYO NIGHT`, `MONOCHROME`, and `LIGHT PAPER`, each with a sharp five-band swatch preview. Switching applies immediately across Timer, Stats, and Settings, persists, and is restored on launch.
+- **Stats view** — `TIMER | STATS | SETTINGS` switches between the timer, a summary of today's Focus sessions, focused minutes, day streak, the five most recent sessions, and Settings. `CLEAR LOG` requires two clicks to confirm.
+- **Persistent local state** — Focus sessions save to `~/Library/Application Support/pomo-app/sessions.json`; theme, ringtone, and auto-start preferences save to `~/Library/Application Support/pomo-app/settings.json`.
 - **Native presentation** — A 960×640 custom window with an embedded pomegranate app icon and header mark, monospace timer digits, tabular digits, 0px corner radii throughout, and no drop shadows.
 
 ## Keyboard shortcuts
@@ -25,17 +28,20 @@ POMO is a native desktop Pomodoro timer for macOS, written in [Blood](https://bl
 | `Space` | Start / pause the current phase |
 | `R` | Reset the current phase to its configured duration and pause |
 | `S` | Skip to the next phase |
-| `H` or `Tab` | Toggle between the Timer and Stats views |
+| `H` or `Shift+H` | Jump to the Stats view |
+| `Tab` | Cycle Timer → Stats → Settings → Timer |
 | `Enter` (while editing a duration) | Apply the `MM:SS` value |
 
-Global timer shortcuts are ignored while a duration field is focused; press `Enter` or move focus away first.
+Global timer shortcuts are ignored while a duration field is focused; press `Enter` or move focus away first. All Settings controls (theme tiles, ringtone buttons, `PREVIEW`, and `AUTO` toggle) are clickable; view tabs and the completion banner are clickable as well (`TAB` above refers to the Tab key for view cycling).
 
 ## Download and install (macOS)
 
 The latest release provides two Apple Silicon (`arm64`) artifacts:
 
-- `Pomo-macOS-arm64.dmg` — Open the disk image, then drag **Pomo.app** into **Applications**.
+- `Pomo-macOS-arm64.dmg` — Open the disk image, drag **Pomo.app** into **Applications**, then launch it from Applications.
 - `Pomo-macOS-arm64.zip` — Unzip and move **Pomo.app** into **Applications**.
+
+A Homebrew Cask definition is included at `Casks/pomo.rb` for the `v0.2.0` DMG.
 
 **Requirements:** macOS 15 or later on Apple Silicon.
 
@@ -86,7 +92,7 @@ POMO is built with **Blood v0.0.26**, a pre-alpha toolchain under active develop
 ```bash
 export PATH="$HOME/.blood/bin:$PATH"
 
-# Type-check, lint, and run the 39 deterministic tests
+# Type-check, lint, and run the 50 deterministic tests
 blood check
 blood lint
 blood test
@@ -105,7 +111,7 @@ Package dependencies (`ui`, `ui.tokens`, and test dependency `ui.doc`) are resol
 
 Packaged outputs:
 
-- `dist/Pomo.app`
+- `dist/Pomo.app` (version `0.2.0`)
 - `dist/Pomo-macOS-arm64.dmg`
 - `dist/Pomo-macOS-arm64.zip`
 
@@ -113,12 +119,14 @@ Packaged outputs:
 
 | File | Purpose |
 | --- | --- |
-| `state.blood` | Pure state machine: phases, seconds-based durations, `MM:SS` parsing/clamping, session log, stats helpers |
-| `effects.blood` | Isolated side effects (`Effects.Live` for clock/log/sound/notification, `Effects.Quiet` for tests) |
-| `view.blood` | Layout, design tokens, timer/stats views, duration fields, steppers, shortcuts, and effect orchestration |
-| `main.blood` | Native window entry point, logo texture upload, and `ui.WindowHost` loop |
+| `state.blood` | Pure state machine: phases, seconds-based durations, `MM:SS` parsing/clamping, view/settings state, themes, ringtones, auto-start transitions, completion banner, session log, stats helpers |
+| `effects.blood` | Isolated side effects (`Effects.Live` for clock, log/settings persistence, ringtone preview, alert sound/notification; `Effects.Quiet` for tests) |
+| `view.blood` | Theme palettes, layout, design tokens, timer/stats/settings views, completion banner, duration fields, steppers, shortcuts, and effect orchestration |
+| `main.blood` | Native window entry point, persisted log/settings loading, logo texture upload, and `ui.WindowHost` loop |
 | `logo_data.blood` | Embedded 64×64 RGBA pomegranate logo raster |
-| `state_tests.blood` | Deterministic tests for transitions, parsing, clamping, drafts, and completion |
-| `app_tests.blood` | Headless UI tests for layout, controls, fields, Enter/blur behavior, and timer updates |
+| `state_tests.blood` | Deterministic tests for transitions, parsing, clamping, drafts, settings, auto-start, banner, and completion |
+| `app_tests.blood` | Headless UI tests for layout, themes, Settings controls, view cycling, fields, banner, auto-start scheduling, and timer updates |
+| `effects_tests.blood` | Session-log and settings JSON envelope round-trips, live settings persistence, and corrupt-file recovery |
 | `scripts/package-macos.sh` | Release build and macOS `.app` / `.dmg` / `.zip` packaging |
-| `DESIGN.md` | Design tokens, geometry, and screen specification |
+| `Casks/pomo.rb` | Homebrew Cask for the `v0.2.0` DMG |
+| `DESIGN.md` | Design tokens, theme palettes, geometry, and screen specification |

@@ -18,8 +18,9 @@ fn shell_on(mut s: Shell, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg
 pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host, Effects.Live } {
         let sessions = Effects.load_log()
+        let settings = Effects.load_settings()
         let (day, _) = Effects.now()
-        let start = State { sessions, today_day: day, ..init() }
+        let start = State { sessions, settings, today_day: day, ..init() }
         let sh = ui.Window.open(
             WINDOW_W,
             WINDOW_H,

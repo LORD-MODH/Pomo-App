@@ -467,23 +467,27 @@ test "session log helpers compute today totals, streak, and formatting" {
     assert format_day_tag(-1i64, 100i64) == "DEC 31"
 }
 
-test "view switching toggles Timer and Stats and disarms clear confirmation" {
+test "view switching cycles Timer, Stats, Settings and disarms clear confirmation" {
     let s = init()
     assert s.view == View.Timer
     let stats = update(s.clone(), .SetView(.Stats))
     assert stats.view == View.Stats
+    let settings = update(s.clone(), .SetView(.Settings))
+    assert settings.view == View.Settings
     let back = update(stats, .SetView(.Timer))
     assert back.view == View.Timer
-    let toggled = update(s, .ToggleView)
+    let toggled = update(s.clone(), .CycleView)
     assert toggled.view == View.Stats
-    let again = update(toggled, .ToggleView)
-    assert again.view == View.Timer
+    let again = update(toggled, .CycleView)
+    assert again.view == View.Settings
+    let wrap = update(again, .CycleView)
+    assert wrap.view == View.Timer
 
     // Confirm-armed clears are disarmed by switching views.
     let armed = update(with_one_session(), .SetView(.Stats))
     let armed2 = update(armed, .ClearLog)
     assert armed2.clear_armed && armed2.sessions.len() == 1u64
-    let left = update(armed2, .ToggleView)
+    let left = update(armed2, .CycleView)
     assert !left.clear_armed && left.sessions.len() == 1u64
 }
 
@@ -525,4 +529,172 @@ test "record_focus keeps all sessions for stats while the log file format round-
     let txt = std.json.encode(s.sessions[0u64])
     let back: Session = std.json.decode<Session>(txt) ?? Session {}
     assert back == s.sessions[0u64]
+}
+
+test "themes and ringtones expose labels, keys, and macOS sound paths" {
+    assert themes() == [Theme.BrutalistDark, Theme.TokyoNight, Theme.Monochrome, Theme.LightPaper]
+    assert Theme.BrutalistDark.label() == "BRUTALIST DARK"
+    assert Theme.TokyoNight.key() == "tokyo-night"
+    assert Theme.Monochrome.label() == "MONOCHROME"
+    assert Theme.LightPaper.key() == "light-paper"
+
+    assert ringtones().len() == 6u64
+    assert Ringtone.Glass.label() == "GLASS"
+    assert Ringtone.Glass.sound_path() == .Some("/System/Library/Sounds/Glass.aiff")
+    assert Ringtone.Ping.sound_name() == .Some("Ping")
+    assert Ringtone.Hero.sound_path() == .Some("/System/Library/Sounds/Hero.aiff")
+    assert Ringtone.Submarine.sound_path() == .Some("/System/Library/Sounds/Submarine.aiff")
+    assert Ringtone.Basso.key() == "basso"
+    assert Ringtone.Basso.sound_path() == .Some("/System/Library/Sounds/Basso.aiff")
+    assert Ringtone.Mute.label() == "MUTE"
+    assert Ringtone.Mute.sound_name() is .None
+    assert Ringtone.Mute.sound_path() is .None
+
+    // Settings defaults and JSON round-trip preserve the enum tag names.
+    let d = Settings {}
+    assert d == Settings { theme: .BrutalistDark, ringtone: .Glass, auto_start: false }
+    let saved = Settings { theme: .LightPaper, ringtone: .Mute, auto_start: true }
+    let text = std.json.encode(saved)
+    let back: Settings = std.json.decode<Settings>(text) ?? Settings {}
+    assert back == saved
+    assert alert_banner_text(.ShortBreak) == "FOCUS COMPLETE — SHORT BREAK READY"
+    assert alert_banner_text(.LongBreak) == "FOCUS COMPLETE — LONG BREAK READY"
+    assert alert_banner_text(.Focus) == "BREAK OVER — FOCUS READY"
+}
+
+test "settings updates select theme, ringtone, preview, and auto-start without touching the timer" {
+    let s = init()
+    assert s.settings == Settings {}
+    let dark = update(s.clone(), .SetTheme(.TokyoNight))
+    assert dark.settings.theme == .TokyoNight && dark.remaining == FOCUS_SECONDS && !dark.running
+    let paper = update(dark, .SetTheme(.LightPaper))
+    assert paper.settings.theme == .LightPaper
+    let mono = update(paper, .SetTheme(.Monochrome))
+    assert mono.settings.theme == .Monochrome
+    let back = update(mono, .SetTheme(.BrutalistDark))
+    assert back.settings.theme == .BrutalistDark
+
+    let hero = update(back, .SetRingtone(.Hero))
+    assert hero.settings.ringtone == .Hero && hero.settings.theme == .BrutalistDark
+    let muted = update(hero, .SetRingtone(.Mute))
+    assert muted.settings.ringtone == .Mute
+    let preview = update(muted.clone(), .PreviewRingtone)
+    assert preview.settings == muted.settings && !preview.running
+
+    // Auto-start toggles and preserves the other settings.
+    let auto_on = update(muted, .ToggleAutoStart)
+    assert auto_on.settings.auto_start
+    assert auto_on.settings.ringtone == .Mute && auto_on.settings.theme == .BrutalistDark
+    let auto_off = update(auto_on.clone(), .ToggleAutoStart)
+    assert !auto_off.settings.auto_start && auto_on.settings.auto_start
+}
+
+test "auto-start OFF pauses at the next phase and shows the completion banner" {
+    let s = State { phase: .Focus, remaining: 1u32, running: true, round: 1u32, run_id: 7u64 }
+    let done = update(s, .Tick(7u64))
+    assert done.phase == Phase.ShortBreak && done.remaining == SHORT_BREAK_SECONDS
+    assert !done.running && done.run_id == 7u64
+    assert done.flash_phase == .Some(Phase.ShortBreak) && done.flash_seq == 1u64
+    assert done.banner_phase == .Some(Phase.ShortBreak)
+    // Stale ticks from the completed run do nothing, and the timer stays paused.
+    let stale = update(done.clone(), .Tick(7u64))
+    assert stale.remaining == SHORT_BREAK_SECONDS && stale.banner_phase == .Some(Phase.ShortBreak)
+    // A break completion offers Focus and still pauses.
+    let break_done = update(
+        State { phase: .ShortBreak, remaining: 1u32, running: true, round: 1u32, run_id: 8u64 },
+        .Tick(8u64),
+    )
+    assert break_done.phase == Phase.Focus && break_done.remaining == FOCUS_SECONDS
+    assert !break_done.running && break_done.round == 2u32
+    assert break_done.banner_phase == .Some(Phase.Focus)
+    assert break_done.sessions.len() == 0u64
+}
+
+test "auto-start ON starts the next phase immediately under a fresh run token" {
+    let auto = Settings { auto_start: true, ..Settings {} }
+    let s = State { settings: auto, phase: .Focus, remaining: 1u32, running: true, round: 1u32, run_id: 3u64 }
+    let done = update(s, .Tick(3u64))
+    assert done.phase == Phase.ShortBreak && done.remaining == SHORT_BREAK_SECONDS
+    assert done.running && done.run_id == 4u64
+    assert done.flash_phase == .Some(Phase.ShortBreak) && done.banner_phase == .Some(Phase.ShortBreak)
+    // The completed run token is now stale, while the new run decrements on its own token.
+    let stale = update(done.clone(), .Tick(3u64))
+    assert stale.remaining == SHORT_BREAK_SECONDS && stale.running && stale.run_id == 4u64
+    let ticked = update(done, .Tick(4u64))
+    assert ticked.remaining == SHORT_BREAK_SECONDS - 1u32 && ticked.running
+
+    // Auto-start chains break -> Focus round 2 -> ... -> Long Break round 4 -> Focus round 1.
+    let break_done = update(
+        State {
+            settings: auto
+            phase: .ShortBreak
+            remaining: 1u32
+            running: true
+            round: 1u32
+            run_id: 10u64
+        },
+        .Tick(10u64),
+    )
+    assert break_done.phase == Phase.Focus && break_done.running && break_done.round == 2u32
+    assert break_done.run_id == 11u64 && break_done.remaining == FOCUS_SECONDS
+    assert break_done.banner_phase == .Some(Phase.Focus)
+
+    let long_done = update(
+        State {
+            settings: auto
+            phase: .Focus
+            remaining: 1u32
+            running: true
+            round: 4u32
+            run_id: 20u64
+        },
+        .Tick(20u64),
+    )
+    assert long_done.phase == Phase.LongBreak && long_done.running && long_done.run_id == 21u64
+    assert long_done.banner_phase == .Some(Phase.LongBreak)
+    let cycle_done = update(
+        State {
+            settings: auto
+            phase: .LongBreak
+            remaining: 1u32
+            running: true
+            round: 4u32
+            run_id: 21u64
+        },
+        .Tick(21u64),
+    )
+    assert cycle_done.phase == Phase.Focus && cycle_done.running && cycle_done.round == 1u32
+    assert cycle_done.run_id == 22u64 && cycle_done.banner_phase == .Some(Phase.Focus)
+}
+
+test "completion banner clears on dismissal or the next user action but survives flash clear" {
+    let done = update(
+        State { phase: .Focus, remaining: 1u32, running: true, round: 1u32, run_id: 5u64 },
+        .Tick(5u64),
+    )
+    assert done.banner_phase == .Some(Phase.ShortBreak)
+    let dismissed = update(done.clone(), .DismissBanner)
+    assert dismissed.banner_phase is .None
+    assert dismissed.flash_phase == .Some(Phase.ShortBreak)
+    // Flash clear leaves the banner visible until the user acts.
+    let flash_cleared = update(done.clone(), .ClearFlash(done.flash_seq))
+    assert flash_cleared.flash_phase is .None && flash_cleared.banner_phase == .Some(Phase.ShortBreak)
+
+    // Every user action clears the banner (or replaces it with a fresh completion).
+    let toggled = update(done.clone(), .Toggle)
+    assert toggled.banner_phase is .None
+    assert update(done.clone(), .Reset).banner_phase is .None
+    assert update(done.clone(), .Skip).banner_phase is .None
+    assert update(done.clone(), .Select(.Focus)).banner_phase is .None
+    assert update(done.clone(), .SetView(.Stats)).banner_phase is .None
+    assert update(done.clone(), .CycleView).banner_phase is .None
+    assert update(done.clone(), .SetTheme(.TokyoNight)).banner_phase is .None
+    assert update(done.clone(), .SetRingtone(.Ping)).banner_phase is .None
+    assert update(done.clone(), .ToggleAutoStart).banner_phase is .None
+    assert update(done.clone(), .PreviewRingtone).banner_phase is .None
+    assert update(done.clone(), .Adjust(.Focus, 1)).banner_phase is .None
+    assert update(done.clone(), .DurationInput(.Focus, "20:00")).banner_phase is .None
+    assert update(done.clone(), .CommitDuration(.Focus)).banner_phase is .None
+    assert update(done.clone(), .ResetDurations).banner_phase is .None
+    assert update(done.clone(), .ClearLog).banner_phase is .None
 }

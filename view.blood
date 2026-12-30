@@ -1,30 +1,9 @@
-/// Native desktop view for `pomo_app`: dark, strictly square timer, stepper cards, completion
-/// flash, TIMER | STATS switcher, and brutalist Stats screen from the Stitch "POMO" design
-/// (see DESIGN.md). No control in this file uses a non-zero corner radius.
+/// Native desktop view for `pomo_app`: strictly square timer, stepper cards, completion alert
+/// banner, TIMER | STATS | SETTINGS switcher, brutalist Stats screen, and the SETTINGS tab from
+/// the Stitch "POMO" design (see DESIGN.md). No control in this file uses a non-zero radius.
 namespace pomo_app
 
-// --- Design tokens (DESIGN.md, Stitch "POMO") ------------------------------
-// Neutral surface ramp: background -> lowest container -> raised/hover -> pressed.
-const C_SURFACE: u32 = 0x121316u32
-const C_SURFACE_LOW: u32 = 0x1B1B1Fu32
-const C_SURFACE_HIGH: u32 = 0x292A2Du32
-const C_SURFACE_HIGHEST: u32 = 0x343538u32
-// Ink and lines.
-const C_ON_SURFACE: u32 = 0xE3E2E6u32
-const C_ON_SURFACE_VARIANT: u32 = 0xE3BEB9u32
-const C_OUTLINE_VARIANT: u32 = 0x5B403Du32
-// Phase accents: container fill, on-container ink, and the lighter tonal hover.
-const P_FOCUS: u32 = 0xFD5746u32
-const P_FOCUS_ON: u32 = 0x5C0001u32
-const P_FOCUS_HOVER: u32 = 0xFFB4A9u32
-const P_SHORT: u32 = 0x1BA28Bu32
-const P_SHORT_ON: u32 = 0x003028u32
-const P_SHORT_HOVER: u32 = 0x64DAC1u32
-const P_LONG: u32 = 0x698AFCu32
-const P_LONG_ON: u32 = 0x002171u32
-const P_LONG_HOVER: u32 = 0xB6C4FFu32
-
-// Window and layout metrics (logical points at 1x).
+// --- Window and layout metrics (logical points at 1x) ----------------------
 pub const WINDOW_W: f32 = 960.0
 pub const WINDOW_H: f32 = 640.0
 /// Top strip reserved inside the header for the native macOS traffic-light controls.
@@ -38,7 +17,123 @@ const TRACK_H: f32 = 6.0
 const BUTTON_H: f32 = 44.0
 const TAB_H: f32 = 34.0
 const STAT_CARD_H: f32 = 112.0
+const BANNER_H: f32 = 40.0
 const RECENT_LIMIT: u64 = 5u64
+
+/// Semantic color palette for one theme. All values are sRGB hex integers converted through
+/// `rgb` at style time; every theme keeps crisp contrast and 0px geometry.
+@derive(Eq, Show)
+pub struct Palette {
+    pub surface: u32
+    pub surface_low: u32
+    pub surface_high: u32
+    pub surface_highest: u32
+    pub field_bg: u32
+    pub on_surface: u32
+    pub on_surface_variant: u32
+    pub outline_variant: u32
+    pub focus: u32
+    pub focus_on: u32
+    pub focus_hover: u32
+    pub short: u32
+    pub short_on: u32
+    pub short_hover: u32
+    pub long: u32
+    pub long_on: u32
+    pub long_hover: u32
+}
+
+/// Resolve the active theme's palette. Brutalist Dark is the canonical POMO token set.
+pub fn palette(theme: Theme) -> Palette {
+    match theme {
+        .BrutalistDark => Palette {
+            surface: 0x121316u32
+            surface_low: 0x1B1B1Fu32
+            surface_high: 0x292A2Du32
+            surface_highest: 0x343538u32
+            field_bg: 0x121316u32
+            on_surface: 0xE3E2E6u32
+            on_surface_variant: 0xE3BEB9u32
+            outline_variant: 0x5B403Du32
+            focus: 0xFD5746u32
+            focus_on: 0x5C0001u32
+            focus_hover: 0xFFB4A9u32
+            short: 0x1BA28Bu32
+            short_on: 0x003028u32
+            short_hover: 0x64DAC1u32
+            long: 0x698AFCu32
+            long_on: 0x002171u32
+            long_hover: 0xB6C4FFu32
+        }
+        .TokyoNight => Palette {
+            surface: 0x1A1B26u32
+            surface_low: 0x24283Bu32
+            surface_high: 0x2F3549u32
+            surface_highest: 0x3B4261u32
+            field_bg: 0x16161Eu32
+            on_surface: 0xC0CAF5u32
+            on_surface_variant: 0xA9B1D6u32
+            outline_variant: 0x414868u32
+            focus: 0xF7768Eu32
+            focus_on: 0x3A0D16u32
+            focus_hover: 0xFF9DB0u32
+            short: 0x73DACAu32
+            short_on: 0x06302Cu32
+            short_hover: 0x9BE8E0u32
+            long: 0x7AA2F7u32
+            long_on: 0x101D42u32
+            long_hover: 0xA8C0FFu32
+        }
+        .Monochrome => Palette {
+            surface: 0x080808u32
+            surface_low: 0x141414u32
+            surface_high: 0x242424u32
+            surface_highest: 0x333333u32
+            field_bg: 0x050505u32
+            on_surface: 0xF5F5F5u32
+            on_surface_variant: 0xB8B8B8u32
+            outline_variant: 0x555555u32
+            focus: 0xF2F2F2u32
+            focus_on: 0x000000u32
+            focus_hover: 0xFFFFFFu32
+            short: 0xD0D0D0u32
+            short_on: 0x000000u32
+            short_hover: 0xE6E6E6u32
+            long: 0xA8A8A8u32
+            long_on: 0x000000u32
+            long_hover: 0xC4C4C4u32
+        }
+        .LightPaper => Palette {
+            surface: 0xF4F1EAu32
+            surface_low: 0xE8E2D4u32
+            surface_high: 0xD8D0BFu32
+            surface_highest: 0xC8BFABu32
+            field_bg: 0xFBF9F4u32
+            on_surface: 0x1A1A1Au32
+            on_surface_variant: 0x524C40u32
+            outline_variant: 0x948A77u32
+            focus: 0xB83A26u32
+            focus_on: 0xFFF8F4u32
+            focus_hover: 0xD96A57u32
+            short: 0x2F6F5Eu32
+            short_on: 0xF2FBF7u32
+            short_hover: 0x4B8C7Au32
+            long: 0x2F5AA8u32
+            long_on: 0xF4F7FFu32
+            long_hover: 0x567FD0u32
+        }
+    }
+}
+
+/// Five representative hex bands shown in each theme option's sharp swatch preview.
+pub fn theme_swatches(theme: Theme) -> [u32; 5] {
+    match theme {
+        .BrutalistDark => [0x121316u32, 0x1B1B1Fu32, 0xFD5746u32, 0x1BA28Bu32, 0x698AFCu32]
+        .TokyoNight => [0x1A1B26u32, 0x24283Bu32, 0xF7768Eu32, 0x73DACAu32, 0x7AA2F7u32]
+        .Monochrome => [0x080808u32, 0x141414u32, 0xF2F2F2u32, 0xD0D0D0u32, 0xA8A8A8u32]
+        .LightPaper => [0xF4F1EAu32, 0xE8E2D4u32, 0xB83A26u32, 0x2F6F5Eu32, 0x2F5AA8u32]
+    }
+}
 
 /// Base style shared by every node in the app: 0px radius, sharp corners, no squircle.
 /// Pinned by a unit test; every styled node in this file spreads `..square_base()`.
@@ -53,37 +148,37 @@ fn rgb(hex: u32) -> ui.Color {
 
 // --- Phase token helpers ---------------------------------------------------
 
-fn accent(phase: Phase) -> ui.Color {
+fn accent(pal: Palette, phase: Phase) -> ui.Color {
     let hex: u32 = match phase {
-        .Focus => P_FOCUS
-        .ShortBreak => P_SHORT
-        .LongBreak => P_LONG
+        .Focus => pal.focus
+        .ShortBreak => pal.short
+        .LongBreak => pal.long
     }
     rgb(hex)
 }
 
-fn on_accent(phase: Phase) -> ui.Color {
+fn on_accent(pal: Palette, phase: Phase) -> ui.Color {
     let hex: u32 = match phase {
-        .Focus => P_FOCUS_ON
-        .ShortBreak => P_SHORT_ON
-        .LongBreak => P_LONG_ON
+        .Focus => pal.focus_on
+        .ShortBreak => pal.short_on
+        .LongBreak => pal.long_on
     }
     rgb(hex)
 }
 
 /// Hover fill for the primary button: the tonal token (`primary` / `secondary` / `tertiary`).
-fn accent_hover(phase: Phase) -> ui.Color {
+fn accent_hover(pal: Palette, phase: Phase) -> ui.Color {
     let hex: u32 = match phase {
-        .Focus => P_FOCUS_HOVER
-        .ShortBreak => P_SHORT_HOVER
-        .LongBreak => P_LONG_HOVER
+        .Focus => pal.focus_hover
+        .ShortBreak => pal.short_hover
+        .LongBreak => pal.long_hover
     }
     rgb(hex)
 }
 
 /// Pressed fill for the primary button: the accent pushed toward its dark on-accent ink.
-fn accent_pressed(phase: Phase) -> ui.Color {
-    ui.Color.mix_srgb(accent(phase), on_accent(phase), 0.25)
+fn accent_pressed(pal: Palette, phase: Phase) -> ui.Color {
+    ui.Color.mix_srgb(accent(pal, phase), on_accent(pal, phase), 0.25)
 }
 
 fn phases() -> [Phase; 3] {
@@ -118,6 +213,7 @@ fn view_key(v: View) -> str {
     match v {
         .Timer => "timer"
         .Stats => "stats"
+        .Settings => "settings"
     }
 }
 
@@ -156,20 +252,26 @@ fn label_style(mut v: ui.View<Msg>, size: f32, face: u8, color: ui.Color, spacin
 /// Draw the full UI; `logo` is the uploaded brand mark (or `ImageId.none()` for the fallback
 /// accent square in headless tests that have no window image slot).
 pub fn draw(s: State, logo: ui.ImageId, mut v: ui.View<Msg>) {
-    let page = v.style(ui.Style { bg: .Some(rgb(C_SURFACE)), ..square_base() })
+    let pal = palette(s.settings.theme)
+    let page = v.style(ui.Style { bg: .Some(rgb(pal.surface)), ..square_base() })
     v.col("root", ui.Box { w: .Fill, h: .Fill, style: page }, |mut v| {
-        draw_header(s, logo, mut v)
-        draw_view_switcher(s, mut v)
+        draw_header(s, pal, logo, mut v)
+        if s.banner_phase is .Some(_) {
+            draw_banner(s, pal, mut v)
+        }
+        draw_view_switcher(s, pal, mut v)
         match s.view {
-            .Timer => draw_main(s, mut v)
-            .Stats => draw_stats(s, mut v)
+            .Timer => draw_main(s, pal, mut v)
+            .Stats => draw_stats(s, pal, mut v)
+            .Settings => draw_settings(s, pal, mut v)
         }
         register_shortcuts(mut v)
     })
 }
 
-/// SPACE start/pause, R reset, S skip, H / TAB toggle Timer/Stats. Key bindings match modifiers
-/// exactly, and hosts send Shift+letter as an uppercase character with the Shift flag.
+/// SPACE start/pause, R reset, S skip, H jumps to Stats, TAB cycles Timer -> Stats -> Settings.
+/// Key bindings match modifiers exactly, and hosts send Shift+letter as an uppercase character
+/// with the Shift flag.
 fn register_shortcuts(mut v: ui.View<Msg>) {
     let none = ui.Mods {}
     let shift = ui.Mods { shift: true }
@@ -178,40 +280,40 @@ fn register_shortcuts(mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 'R' }, shift, .Reset)
     v.key(ui.KeyIn.Char { ch: 's' }, none, .Skip)
     v.key(ui.KeyIn.Char { ch: 'S' }, shift, .Skip)
-    v.key(ui.KeyIn.Char { ch: 'h' }, none, .ToggleView)
-    v.key(ui.KeyIn.Char { ch: 'H' }, shift, .ToggleView)
-    v.key(ui.KeyIn.Tab, none, .ToggleView)
+    v.key(ui.KeyIn.Char { ch: 'h' }, none, .SetView(View.Stats))
+    v.key(ui.KeyIn.Char { ch: 'H' }, shift, .SetView(View.Stats))
+    v.key(ui.KeyIn.Tab, none, .CycleView)
 }
 
 // --- Header ----------------------------------------------------------------
 
-fn draw_header(s: State, logo: ui.ImageId, mut v: ui.View<Msg>) {
-    let frame = v.style(ui.Style { bg: .Some(rgb(C_SURFACE)), ..square_base() })
+fn draw_header(s: State, pal: Palette, logo: ui.ImageId, mut v: ui.View<Msg>) {
+    let frame = v.style(ui.Style { bg: .Some(rgb(pal.surface)), ..square_base() })
     // Stitch header is `px-6 py-3 border-b border-outline-variant`; top padding is enlarged
     // by TITLE_STRIP so the wordmark and tabs clear the native window controls.
     let inset = v.style(ui.Style {
         pad: ui.Insets { left: 24.0, top: TITLE_STRIP, right: 24.0, bottom: 12.0 }
         ..square_base()
     })
-    let rule = v.style(ui.Style { bg: .Some(rgb(C_OUTLINE_VARIANT)), ..square_base() })
+    let rule = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
     v.col("header", ui.Box { w: .Fill, h: .Hug, style: frame }, |mut v| {
         v.row("header-row", ui.Box { w: .Fill, h: .Hug, style: inset, align: .Center }, |mut v| {
-            draw_brand(s, logo, mut v)
+            draw_brand(s, pal, logo, mut v)
             v.space()
             if s.view == View.Timer {
-                draw_tabs(s, mut v)
+                draw_tabs(s, pal, mut v)
                 v.space()
             }
-            draw_round(s, mut v)
+            draw_round(s, pal, mut v)
         })
         v.rect("header-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule })
     })
 }
 
-fn draw_brand(s: State, logo: ui.ImageId, mut v: ui.View<Msg>) {
-    let mark = v.style(ui.Style { bg: .Some(accent(s.phase)), ..square_base() })
+fn draw_brand(s: State, pal: Palette, logo: ui.ImageId, mut v: ui.View<Msg>) {
+    let mark = v.style(ui.Style { bg: .Some(accent(pal, s.phase)), ..square_base() })
     // headline-sm 18/24 600, `tracking-widest` (0.1em = 1.8pt).
-    let word = label_style(mut v, 18.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE), 1.8)
+    let word = label_style(mut v, 18.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface), 1.8)
     v.row("brand", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }, |mut v| {
         if logo.is_none() {
             v.rect("mark", ui.Box.fixed(12.0, 12.0).with_style(mark))
@@ -222,39 +324,39 @@ fn draw_brand(s: State, logo: ui.ImageId, mut v: ui.View<Msg>) {
     })
 }
 
-fn draw_tabs(s: State, mut v: ui.View<Msg>) {
+fn draw_tabs(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let frame = v.style(ui.Style {
         border_w: 1.0
-        border: .Some(rgb(C_OUTLINE_VARIANT))
+        border: .Some(rgb(pal.outline_variant))
         ..square_base()
     })
-    let sep = v.style(ui.Style { bg: .Some(rgb(C_OUTLINE_VARIANT)), ..square_base() })
+    let sep = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
     let items = phases()
     v.row("tabs", ui.Box { w: .Hug, h: .Fixed { pt: TAB_H }, align: .Center, style: frame }, |mut v| {
         for i in 0..3u64 {
             if i > 0u64 {
                 v.rect("sep-${i}", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: sep })
             }
-            tab_button(s, items[i], mut v)
+            tab_button(s, pal, items[i], mut v)
         }
     })
 }
 
-fn tab_button(s: State, phase: Phase, mut v: ui.View<Msg>) {
+fn tab_button(s: State, pal: Palette, phase: Phase, mut v: ui.View<Msg>) {
     let key = "tab-${phase_key(phase)}"
     let active = s.phase == phase
     let id = v.scope_id().child(key)
-    let bg: Option<ui.Color> = if active { .Some(accent(phase)) } else { .None }
-    let hover_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(C_SURFACE_HIGH)) }
-    let pressed_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(C_SURFACE_HIGHEST)) }
-    let fg = if active { on_accent(phase) } else { rgb(C_ON_SURFACE_VARIANT) }
+    let bg: Option<ui.Color> = if active { .Some(accent(pal, phase)) } else { .None }
+    let hover_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_high)) }
+    let pressed_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_highest)) }
+    let fg = if active { on_accent(pal, phase) } else { rgb(pal.on_surface_variant) }
     let st = v.style(ui.Style {
         bg
         hover_bg
         pressed_bg
         color: .Some(fg)
-        hover_color: .Some(if active { on_accent(phase) } else { rgb(C_ON_SURFACE) })
-        pressed_color: .Some(if active { on_accent(phase) } else { rgb(C_ON_SURFACE) })
+        hover_color: .Some(if active { on_accent(pal, phase) } else { rgb(pal.on_surface) })
+        pressed_color: .Some(if active { on_accent(pal, phase) } else { rgb(pal.on_surface) })
         font: button_font()
         pad: ui.Insets.xy(16.0, 8.0)
         focus_for: id
@@ -264,17 +366,21 @@ fn tab_button(s: State, phase: Phase, mut v: ui.View<Msg>) {
     v.button_box(key, phase_tab(phase), .Hug, .Fixed { pt: TAB_H - 2.0 }, st, .Select(phase))
 }
 
-fn draw_round(s: State, mut v: ui.View<Msg>) {
+fn draw_round(s: State, pal: Palette, mut v: ui.View<Msg>) {
     // label-lg 13/16 600 +0.08em tracking, on-surface-variant.
-    let label = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE_VARIANT), 1.04)
-    let accent_c = accent(s.phase)
+    let label = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.04)
+    let accent_c = accent(pal, s.phase)
     let pip_on = v.style(ui.Style { bg: .Some(accent_c), ..square_base() })
     let pip_off = v.style(ui.Style {
         border_w: 1.0
-        border: .Some(rgb(C_OUTLINE_VARIANT))
+        border: .Some(rgb(pal.outline_variant))
         ..square_base()
     })
     v.row("round", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }, |mut v| {
+        if s.settings.auto_start {
+            let auto_label = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, accent(pal, s.phase), 1.1)
+            v.text("auto-indicator", "AUTO", auto_label)
+        }
         v.text("round-label", "ROUND ${s.round} / 4", label)
         v.row("pips", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
             for i in 0..4u64 {
@@ -285,11 +391,41 @@ fn draw_round(s: State, mut v: ui.View<Msg>) {
     })
 }
 
+// --- In-app completion alert banner ----------------------------------------
+
+/// Sharp full-width alert banner directly below the header, filled with the upcoming phase's
+/// accent. Clicking anywhere dismisses it; the next user action also clears it.
+fn draw_banner(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let next = match s.banner_phase {
+        .Some(p) => p
+        .None => return,
+    }
+    let bar = v.style(ui.Style {
+        bg: .Some(accent(pal, next))
+        ..square_base()
+    })
+    let ink = on_accent(pal, next)
+    let msg = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, ink, 1.04)
+    let hint = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, ink, 1.1)
+    v.row("alert-banner", ui.Box {
+        w: .Fill
+        h: .Fixed { pt: BANNER_H }
+        style: bar
+        align: .Center
+        justify: .SpaceBetween
+        pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 0.0 }
+    }, |mut v| {
+        v.text("alert-message", alert_banner_text(next), msg)
+        v.text("alert-dismiss", "CLICK TO DISMISS", hint)
+    })
+    v.on_click(.DismissBanner)
+}
+
 // --- Top-level view switcher ----------------------------------------------
 
-fn draw_view_switcher(s: State, mut v: ui.View<Msg>) {
-    let band = v.style(ui.Style { bg: .Some(rgb(C_SURFACE)), ..square_base() })
-    let rule = v.style(ui.Style { bg: .Some(rgb(C_OUTLINE_VARIANT)), ..square_base() })
+fn draw_view_switcher(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let band = v.style(ui.Style { bg: .Some(rgb(pal.surface)), ..square_base() })
+    let rule = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
     let bar_pad = ui.Box {
         w: .Fill
         h: .Hug
@@ -300,38 +436,40 @@ fn draw_view_switcher(s: State, mut v: ui.View<Msg>) {
         v.row("view-bar", bar_pad, |mut v| {
             let frame = v.style(ui.Style {
                 border_w: 1.0
-                border: .Some(rgb(C_OUTLINE_VARIANT))
+                border: .Some(rgb(pal.outline_variant))
                 ..square_base()
             })
-            let sep = v.style(ui.Style { bg: .Some(rgb(C_OUTLINE_VARIANT)), ..square_base() })
+            let sep = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
             v.row("view-tabs", ui.Box { w: .Hug, h: .Fixed { pt: TAB_H }, align: .Center, style: frame }, |mut v| {
-                view_tab_button(s, View.Timer, mut v)
+                view_tab_button(s, pal, View.Timer, mut v)
                 v.rect("view-sep-1", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: sep })
-                view_tab_button(s, View.Stats, mut v)
+                view_tab_button(s, pal, View.Stats, mut v)
+                v.rect("view-sep-2", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: sep })
+                view_tab_button(s, pal, View.Settings, mut v)
             })
         })
         v.rect("view-switcher-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule })
     })
 }
 
-fn view_tab_button(s: State, view: View, mut v: ui.View<Msg>) {
+fn view_tab_button(s: State, pal: Palette, view: View, mut v: ui.View<Msg>) {
     let key = "view-${view_key(view)}"
     let active = s.view == view
     let id = v.scope_id().child(key)
-    // Active top-level tab uses the coral primary container from the Stitch Stats screen.
-    let active_accent = accent(.Focus)
-    let active_ink = on_accent(.Focus)
+    // Active top-level tab uses the focus accent from the active palette.
+    let active_accent = accent(pal, .Focus)
+    let active_ink = on_accent(pal, .Focus)
     let bg: Option<ui.Color> = if active { .Some(active_accent) } else { .None }
-    let hover_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(C_SURFACE_HIGH)) }
-    let pressed_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(C_SURFACE_HIGHEST)) }
-    let fg = if active { active_ink } else { rgb(C_ON_SURFACE_VARIANT) }
+    let hover_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_high)) }
+    let pressed_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_highest)) }
+    let fg = if active { active_ink } else { rgb(pal.on_surface_variant) }
     let st = v.style(ui.Style {
         bg
         hover_bg
         pressed_bg
         color: .Some(fg)
-        hover_color: .Some(if active { active_ink } else { rgb(C_ON_SURFACE) })
-        pressed_color: .Some(if active { active_ink } else { rgb(C_ON_SURFACE) })
+        hover_color: .Some(if active { active_ink } else { rgb(pal.on_surface) })
+        pressed_color: .Some(if active { active_ink } else { rgb(pal.on_surface) })
         font: button_font()
         pad: ui.Insets.xy(24.0, 8.0)
         focus_for: id
@@ -340,39 +478,44 @@ fn view_tab_button(s: State, view: View, mut v: ui.View<Msg>) {
     let label = match view {
         .Timer => "TIMER"
         .Stats => "STATS"
+        .Settings => "SETTINGS"
     }
     v.button_box(key, label, .Hug, .Fixed { pt: TAB_H - 2.0 }, st, .SetView(view))
 }
 
 // --- Timer main ------------------------------------------------------------
 
-fn draw_main(s: State, mut v: ui.View<Msg>) {
+fn draw_main(s: State, pal: Palette, mut v: ui.View<Msg>) {
     // Stitch `flex-1 flex flex-col justify-center max-w-4xl mx-auto px-6 py-8 gap-6`:
-    // the panel + status strip group is centered vertically and capped at 896pt wide.
+    // the panel + status strip group is centered vertically and capped at 896pt wide. With the
+    // completion banner occupying 40pt, vertical padding/gap tighten so everything still fits.
+    let compact = s.banner_phase is .Some(_)
+    let pad_v = if compact { 10.0 } else { 32.0 }
+    let content_gap = if compact { 14.0 } else { 24.0 }
     v.col("main", ui.Box {
         w: .Fill
         h: .Fill
         align: .Center
         justify: .Center
-        pad: ui.Insets.xy(24.0, 32.0)
+        pad: ui.Insets { left: 24.0, top: pad_v, right: 24.0, bottom: pad_v }
     }, |mut v| {
-        v.col("content", ui.Box { w: .Fill, max_w: CONTENT_MAX_W, h: .Hug, gap: 24.0 }, |mut v| {
-            draw_panel(s, mut v)
-            draw_strip(s, mut v)
+        v.col("content", ui.Box { w: .Fill, max_w: CONTENT_MAX_W, h: .Hug, gap: content_gap }, |mut v| {
+            draw_panel(s, pal, mut v)
+            draw_strip(s, pal, mut v)
         })
     })
 }
 
-fn draw_panel(s: State, mut v: ui.View<Msg>) {
+fn draw_panel(s: State, pal: Palette, mut v: ui.View<Msg>) {
     // `bg-surface-container-low border border-outline-variant p-8 gap-6`, centered content.
     // On completion the panel tints and outlines in the next phase's accent until cleared.
     let panel_bg = match s.flash_phase {
-        .Some(p) => ui.Color.mix_srgb(rgb(C_SURFACE_LOW), accent(p), 0.20),
-        .None => rgb(C_SURFACE_LOW),
+        .Some(p) => ui.Color.mix_srgb(rgb(pal.surface_low), accent(pal, p), 0.20),
+        .None => rgb(pal.surface_low),
     }
     let panel_border = match s.flash_phase {
-        .Some(p) => accent(p),
-        .None => rgb(C_OUTLINE_VARIANT),
+        .Some(p) => accent(pal, p),
+        .None => rgb(pal.outline_variant),
     }
     let panel = v.style(ui.Style {
         bg: .Some(panel_bg)
@@ -388,25 +531,25 @@ fn draw_panel(s: State, mut v: ui.View<Msg>) {
         align: .Center
         gap: 24.0
     }, |mut v| {
-        draw_eyebrow(s, mut v)
-        draw_timer(s, mut v)
-        draw_progress(s, mut v)
-        draw_controls(s, mut v)
-        draw_hint_row(s, mut v)
+        draw_eyebrow(s, pal, mut v)
+        draw_timer(s, pal, mut v)
+        draw_progress(s, pal, mut v)
+        draw_controls(s, pal, mut v)
+        draw_hint_row(s, pal, mut v)
     })
 }
 
-fn draw_eyebrow(s: State, mut v: ui.View<Msg>) {
-    let dot = v.style(ui.Style { bg: .Some(accent(s.phase)), ..square_base() })
+fn draw_eyebrow(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let dot = v.style(ui.Style { bg: .Some(accent(pal, s.phase)), ..square_base() })
     // label-sm 11/14 600 +0.10em tracking, on-surface-variant.
-    let label = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE_VARIANT), 1.1)
+    let label = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.1)
     v.row("eyebrow", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }, |mut v| {
         v.rect("eyebrow-dot", ui.Box.fixed(8.0, 8.0).with_style(dot))
         v.text("eyebrow-label", phase_title(s.phase), label)
     })
 }
 
-fn draw_timer(s: State, mut v: ui.View<Msg>) {
+fn draw_timer(s: State, pal: Palette, mut v: ui.View<Msg>) {
     // JetBrains Mono display-timer 72/76 700, -0.02em tracking (native system monospace).
     let st = v.style(ui.Style {
         font: ui.Font {
@@ -416,21 +559,21 @@ fn draw_timer(s: State, mut v: ui.View<Msg>) {
             letter_spacing: -1.44
             tabular_digits: true
         }
-        color: .Some(rgb(C_ON_SURFACE))
+        color: .Some(rgb(pal.on_surface))
         ..square_base()
     })
     v.text("timer", format_time(s.remaining), st)
 }
 
-fn draw_progress(s: State, mut v: ui.View<Msg>) {
+fn draw_progress(s: State, pal: Palette, mut v: ui.View<Msg>) {
     // Track: 448×6, surface-container-high, square, clipping. Fill: phase accent, width =
     // remaining fraction of the current phase (full at start, shrinking toward 00:00).
     let track = v.style(ui.Style {
-        bg: .Some(rgb(C_SURFACE_HIGH))
+        bg: .Some(rgb(pal.surface_high))
         clip_children: true
         ..square_base()
     })
-    let fill = v.style(ui.Style { bg: .Some(accent(s.phase)), ..square_base() })
+    let fill = v.style(ui.Style { bg: .Some(accent(pal, s.phase)), ..square_base() })
     let fraction = progress(s)
     let width = TRACK_W * fraction
     v.row("progress", ui.Box.fixed(TRACK_W, TRACK_H).with_style(track), |mut v| {
@@ -440,31 +583,32 @@ fn draw_progress(s: State, mut v: ui.View<Msg>) {
     })
 }
 
-fn draw_controls(s: State, mut v: ui.View<Msg>) {
+fn draw_controls(s: State, pal: Palette, mut v: ui.View<Msg>) {
     // `gap-3 pt-2`: 12pt between buttons, 8pt above the row.
     let row_pad = ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }
     v.row("controls", row_pad, |mut v| {
-        primary_button(s, mut v)
-        outlined_button(mut v, "reset", "RESET", false, .Reset)
-        outlined_button(mut v, "skip", "SKIP PHASE", true, .Skip)
+        primary_button(s, pal, mut v)
+        outlined_button(pal, mut v, "reset", "RESET", false, .Reset)
+        outlined_button(pal, mut v, "skip", "SKIP PHASE", true, .Skip)
     })
 }
 
 /// Primary action: solid phase accent, dark on-accent ink, the strongest contrast on screen.
-fn primary_button(s: State, mut v: ui.View<Msg>) {
+fn primary_button(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let key = "toggle"
     let label = if s.running { "PAUSE" } else { "START" }
     let id = v.scope_id().child(key)
-    let fill = accent(s.phase)
-    let hover = accent_hover(s.phase)
-    let pressed = accent_pressed(s.phase)
+    let fill = accent(pal, s.phase)
+    let hover = accent_hover(pal, s.phase)
+    let pressed = accent_pressed(pal, s.phase)
+    let ink = on_accent(pal, s.phase)
     let st = v.style(ui.Style {
         bg: .Some(fill)
         hover_bg: .Some(hover)
         pressed_bg: .Some(pressed)
-        color: .Some(on_accent(s.phase))
-        hover_color: .Some(on_accent(s.phase))
-        pressed_color: .Some(on_accent(s.phase))
+        color: .Some(ink)
+        hover_color: .Some(ink)
+        pressed_color: .Some(ink)
         font: button_font()
         pad: ui.Insets.xy(32.0, 12.0)
         focus_for: id
@@ -475,18 +619,18 @@ fn primary_button(s: State, mut v: ui.View<Msg>) {
 
 /// Secondary (RESET) and tertiary (SKIP PHASE): transparent on the panel with a 1px
 /// outline-variant border; the tertiary variant stays muted until hovered.
-fn outlined_button(mut v: ui.View<Msg>, key: str, label: str, muted: bool, move msg: Msg) {
+fn outlined_button(pal: Palette, mut v: ui.View<Msg>, key: str, label: str, muted: bool, move msg: Msg) {
     let id = v.scope_id().child(key)
-    let fg = if muted { rgb(C_ON_SURFACE_VARIANT) } else { rgb(C_ON_SURFACE) }
+    let fg = if muted { rgb(pal.on_surface_variant) } else { rgb(pal.on_surface) }
     let st = v.style(ui.Style {
         bg: .None
-        hover_bg: .Some(rgb(C_SURFACE_HIGH))
-        pressed_bg: .Some(rgb(C_SURFACE_HIGHEST))
+        hover_bg: .Some(rgb(pal.surface_high))
+        pressed_bg: .Some(rgb(pal.surface_highest))
         border_w: 1.0
-        border: .Some(rgb(C_OUTLINE_VARIANT))
+        border: .Some(rgb(pal.outline_variant))
         color: .Some(fg)
-        hover_color: .Some(rgb(C_ON_SURFACE))
-        pressed_color: .Some(rgb(C_ON_SURFACE))
+        hover_color: .Some(rgb(pal.on_surface))
+        pressed_color: .Some(rgb(pal.on_surface))
         font: button_font()
         pad: ui.Insets.xy(24.0, 12.0)
         focus_for: id
@@ -495,18 +639,18 @@ fn outlined_button(mut v: ui.View<Msg>, key: str, label: str, muted: bool, move 
     v.button_box(key, label, .Hug, .Fixed { pt: BUTTON_H }, st, msg)
 }
 
-fn draw_hint_row(s: State, mut v: ui.View<Msg>) {
+fn draw_hint_row(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let _ = s
-    let hint = label_style(mut v, 12.0, ui.FACE_REGULAR, rgb(C_ON_SURFACE_VARIANT), 0.0)
+    let hint = label_style(mut v, 12.0, ui.FACE_REGULAR, rgb(pal.on_surface_variant), 0.0)
     v.row("hint-row", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }, |mut v| {
         v.text("hint", "SPACE start/pause · R reset · S skip", hint)
         v.text("hint-dot", "·", hint)
         let key = "reset-defaults"
         let id = v.scope_id().child(key)
         let st = v.style(ui.Style {
-            color: .Some(rgb(C_ON_SURFACE_VARIANT))
-            hover_color: .Some(rgb(C_ON_SURFACE))
-            pressed_color: .Some(rgb(C_ON_SURFACE))
+            color: .Some(rgb(pal.on_surface_variant))
+            hover_color: .Some(rgb(pal.on_surface))
+            pressed_color: .Some(rgb(pal.on_surface))
             font: ui.Font { size_pt: 12.0, face: ui.FACE_REGULAR, explicit_face: true, letter_spacing: 0.0, align: ui.TextAlign.Center }
             focus_for: id
             ..square_base()
@@ -519,28 +663,28 @@ fn draw_hint_row(s: State, mut v: ui.View<Msg>) {
 
 // --- Bottom status strip (interactive duration cards) ----------------------
 
-fn draw_strip(s: State, mut v: ui.View<Msg>) {
+fn draw_strip(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let cols: [ui.GridTrack; 3] = [.Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]
     let items = phases()
     v.grid("strip", ui.Box { w: .Fill, h: .Hug, gap: 16.0 }, cols, |mut v| {
         for i in 0..3u64 {
-            status_card(s, items[i], mut v)
+            status_card(s, pal, items[i], mut v)
         }
     })
 }
 
-fn status_card(s: State, phase: Phase, mut v: ui.View<Msg>) {
+fn status_card(s: State, pal: Palette, phase: Phase, mut v: ui.View<Msg>) {
     let active = s.phase == phase
     let card = v.style(ui.Style {
-        bg: .Some(rgb(C_SURFACE_LOW))
+        bg: .Some(rgb(pal.surface_low))
         border_w: 1.0
-        border: .Some(if active { accent(phase) } else { rgb(C_OUTLINE_VARIANT) })
+        border: .Some(if active { accent(pal, phase) } else { rgb(pal.outline_variant) })
         pad: ui.Insets.all(16.0)
         ..square_base()
     })
-    let dot = v.style(ui.Style { bg: .Some(accent(phase)), ..square_base() })
-    let fg = if active { rgb(C_ON_SURFACE) } else { rgb(C_ON_SURFACE_VARIANT) }
-    let time_color = rgb(C_ON_SURFACE)
+    let dot = v.style(ui.Style { bg: .Some(accent(pal, phase)), ..square_base() })
+    let fg = if active { rgb(pal.on_surface) } else { rgb(pal.on_surface_variant) }
+    let time_color = rgb(pal.on_surface)
     // label-lg 13/16 600 +0.08em tracking for the phase name; mono-time 14pt for durations.
     let label = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, fg, 1.04)
     let minutes_style = v.style(ui.Style { font: mono_font(14.0), color: .Some(time_color), ..square_base() })
@@ -556,28 +700,28 @@ fn status_card(s: State, phase: Phase, mut v: ui.View<Msg>) {
                 v.rect("dot", ui.Box.fixed(10.0, 10.0).with_style(dot))
                 v.text("label", phase_tab(phase), label)
             })
-            duration_field(s, phase, mut v)
+            duration_field(s, pal, phase, mut v)
         })
         v.row("stepper", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, justify: .End }, |mut v| {
-            step_button(mut v, phase, "dec", "-", -1)
+            step_button(pal, mut v, phase, "dec", "-", -1)
             v.text("minutes", "${stepper_minutes(s.phase_seconds(phase))} MIN", minutes_style)
-            step_button(mut v, phase, "inc", "+", 1)
+            step_button(pal, mut v, phase, "inc", "+", 1)
         })
     })
 }
 
 /// Compact square editable `MM:SS` duration field in a phase card. Applies on Enter or blur;
 /// invalid input is cleared by `CommitDuration` so the field reverts to the previous valid time.
-fn duration_field(s: State, phase: Phase, mut v: ui.View<Msg>) {
+fn duration_field(s: State, pal: Palette, phase: Phase, mut v: ui.View<Msg>) {
     let id = v.scope_id().child("duration")
     let st = v.style(ui.Style {
-        bg: .Some(rgb(C_SURFACE))
+        bg: .Some(rgb(pal.field_bg))
         border_w: 1.0
-        border: .Some(rgb(C_OUTLINE_VARIANT))
-        pressed_bg: .Some(rgb(C_SURFACE))
-        pressed_border: .Some(accent(phase))
-        color: .Some(rgb(C_ON_SURFACE))
-        caret_ink: .Some(accent(phase))
+        border: .Some(rgb(pal.outline_variant))
+        pressed_bg: .Some(rgb(pal.field_bg))
+        pressed_border: .Some(accent(pal, phase))
+        color: .Some(rgb(pal.on_surface))
+        caret_ink: .Some(accent(pal, phase))
         font: mono_font(14.0)
         pad: ui.Insets.xy(8.0, 2.0)
         focus_for: id
@@ -601,17 +745,17 @@ fn duration_field(s: State, phase: Phase, mut v: ui.View<Msg>) {
     })
 }
 
-fn step_button(mut v: ui.View<Msg>, phase: Phase, key: str, glyph: str, delta: i32) {
+fn step_button(pal: Palette, mut v: ui.View<Msg>, phase: Phase, key: str, glyph: str, delta: i32) {
     let id = v.scope_id().child(key)
     let st = v.style(ui.Style {
         bg: .None
-        hover_bg: .Some(rgb(C_SURFACE_HIGH))
-        pressed_bg: .Some(rgb(C_SURFACE_HIGHEST))
+        hover_bg: .Some(rgb(pal.surface_high))
+        pressed_bg: .Some(rgb(pal.surface_highest))
         border_w: 1.0
-        border: .Some(rgb(C_OUTLINE_VARIANT))
-        color: .Some(rgb(C_ON_SURFACE))
-        hover_color: .Some(rgb(C_ON_SURFACE))
-        pressed_color: .Some(rgb(C_ON_SURFACE))
+        border: .Some(rgb(pal.outline_variant))
+        color: .Some(rgb(pal.on_surface))
+        hover_color: .Some(rgb(pal.on_surface))
+        pressed_color: .Some(rgb(pal.on_surface))
         font: ui.Font { size_pt: 14.0, face: ui.FACE_MONO, explicit_face: true, tabular_digits: true, align: ui.TextAlign.Center }
         pad: ui.Insets.xy(0.0, 0.0)
         focus_for: id
@@ -622,7 +766,7 @@ fn step_button(mut v: ui.View<Msg>, phase: Phase, key: str, glyph: str, delta: i
 
 // --- Stats view ------------------------------------------------------------
 
-fn draw_stats(s: State, mut v: ui.View<Msg>) {
+fn draw_stats(s: State, pal: Palette, mut v: ui.View<Msg>) {
     v.col("main", ui.Box {
         w: .Fill
         h: .Fill
@@ -631,40 +775,40 @@ fn draw_stats(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 16.0 }
     }, |mut v| {
         v.col("stats", ui.Box { w: .Fill, max_w: CONTENT_MAX_W, h: .Hug, gap: 16.0 }, |mut v| {
-            draw_stats_summary(s, mut v)
-            draw_session_log(s, mut v)
+            draw_stats_summary(s, pal, mut v)
+            draw_session_log(s, pal, mut v)
         })
     })
 }
 
-fn draw_stats_summary(s: State, mut v: ui.View<Msg>) {
+fn draw_stats_summary(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let cols: [ui.GridTrack; 3] = [.Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]
     v.grid("summary", ui.Box { w: .Fill, h: .Hug, gap: 16.0 }, cols, |mut v| {
-        stat_card(mut v, "stat-sessions", "FOCUS SESSIONS", "${s.sessions_today()}", P_FOCUS, .None)
-        stat_card(mut v, "stat-focus-time", "FOCUSED TODAY", format_duration(s.focus_minutes_today()), P_SHORT, .None)
+        stat_card(pal, mut v, "stat-sessions", "FOCUS SESSIONS", "${s.sessions_today()}", pal.focus, .None)
+        stat_card(pal, mut v, "stat-focus-time", "FOCUSED TODAY", format_duration(s.focus_minutes_today()), pal.short, .None)
         let streak = s.streak()
         let streak_label = if streak == 1u32 { "1 DAY" } else { "${streak} DAYS" }
         let foot = if s.active_today() { "TODAY: ACTIVE" } else { "TODAY: PENDING" }
-        stat_card(mut v, "stat-streak", "DAY STREAK", streak_label, P_LONG, .Some(foot))
+        stat_card(pal, mut v, "stat-streak", "DAY STREAK", streak_label, pal.long, .Some(foot))
     })
 }
 
-fn stat_card(mut v: ui.View<Msg>, key: str, label: str, value: str, accent_hex: u32, footer: Option<str>) {
+fn stat_card(pal: Palette, mut v: ui.View<Msg>, key: str, label: str, value: str, accent_hex: u32, footer: Option<str>) {
     let card = v.style(ui.Style {
-        bg: .Some(rgb(C_SURFACE_LOW))
+        bg: .Some(rgb(pal.surface_low))
         border_w: 1.0
-        border: .Some(rgb(C_OUTLINE_VARIANT))
+        border: .Some(rgb(pal.outline_variant))
         pad: ui.Insets.all(16.0)
         ..square_base()
     })
     let dot = v.style(ui.Style { bg: .Some(rgb(accent_hex)), ..square_base() })
-    let label_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE_VARIANT), 1.1)
+    let label_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.1)
     let value_s = v.style(ui.Style {
         font: mono_font(30.0)
-        color: .Some(rgb(C_ON_SURFACE))
+        color: .Some(rgb(pal.on_surface))
         ..square_base()
     })
-    let foot_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE_VARIANT), 1.1)
+    let foot_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.1)
     v.col(key, ui.Box {
         w: .Fill
         h: .Fixed { pt: STAT_CARD_H }
@@ -687,23 +831,23 @@ fn stat_card(mut v: ui.View<Msg>, key: str, label: str, value: str, accent_hex: 
     })
 }
 
-fn draw_session_log(s: State, mut v: ui.View<Msg>) {
+fn draw_session_log(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let panel = v.style(ui.Style {
-        bg: .Some(rgb(C_SURFACE_LOW))
+        bg: .Some(rgb(pal.surface_low))
         border_w: 1.0
-        border: .Some(rgb(C_OUTLINE_VARIANT))
+        border: .Some(rgb(pal.outline_variant))
         pad: ui.Insets.all(20.0)
         ..square_base()
     })
-    let rule = v.style(ui.Style { bg: .Some(rgb(C_OUTLINE_VARIANT)), ..square_base() })
-    let title_s = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE), 1.04)
-    let muted_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE_VARIANT), 1.1)
+    let rule = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
+    let title_s = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface), 1.04)
+    let muted_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.1)
     v.col("session-log", ui.Box { w: .Fill, h: .Hug, style: panel }, |mut v| {
         v.row("log-header", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 12.0 } }, |mut v| {
             v.text("title", "RECENT SESSIONS", title_s)
             v.row("log-actions", ui.Box { w: .Hug, h: .Hug, gap: 16.0, align: .Center }, |mut v| {
                 v.text("today-label", "TODAY", muted_s)
-                clear_log_button(s, mut v)
+                clear_log_button(s, pal, mut v)
             })
         })
         v.rect("log-rule", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule })
@@ -717,7 +861,7 @@ fn draw_session_log(s: State, mut v: ui.View<Msg>) {
             for i in 0..shown {
                 let idx = total - 1u64 - i
                 let sess = s.sessions[idx]
-                session_row(sess, s.today_day, i, mut v)
+                session_row(pal, sess, s.today_day, i, mut v)
                 if i + 1u64 < shown {
                     v.rect("row-rule-${i}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule })
                 }
@@ -726,21 +870,21 @@ fn draw_session_log(s: State, mut v: ui.View<Msg>) {
     })
 }
 
-fn clear_log_button(s: State, mut v: ui.View<Msg>) {
+fn clear_log_button(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let key = "clear-log"
     let id = v.scope_id().child(key)
     let armed = s.clear_armed
-    let border_c = if armed { accent(.Focus) } else { rgb(C_OUTLINE_VARIANT) }
-    let fg = if armed { rgb(C_ON_SURFACE) } else { rgb(C_ON_SURFACE_VARIANT) }
+    let border_c = if armed { accent(pal, .Focus) } else { rgb(pal.outline_variant) }
+    let fg = if armed { rgb(pal.on_surface) } else { rgb(pal.on_surface_variant) }
     let st = v.style(ui.Style {
         bg: .None
-        hover_bg: .Some(rgb(C_SURFACE_HIGH))
-        pressed_bg: .Some(rgb(C_SURFACE_HIGHEST))
+        hover_bg: .Some(rgb(pal.surface_high))
+        pressed_bg: .Some(rgb(pal.surface_highest))
         border_w: 1.0
         border: .Some(border_c)
         color: .Some(fg)
-        hover_color: .Some(rgb(C_ON_SURFACE))
-        pressed_color: .Some(rgb(C_ON_SURFACE))
+        hover_color: .Some(rgb(pal.on_surface))
+        pressed_color: .Some(rgb(pal.on_surface))
         font: ui.Font { size_pt: 11.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 1.1, align: ui.TextAlign.Center }
         pad: ui.Insets.xy(12.0, 6.0)
         focus_for: id
@@ -750,11 +894,11 @@ fn clear_log_button(s: State, mut v: ui.View<Msg>) {
     v.button_box(key, label, .Hug, .Fixed { pt: 28.0 }, st, .ClearLog)
 }
 
-fn session_row(sess: Session, today: i64, i: u64, mut v: ui.View<Msg>) {
-    let mono_s = v.style(ui.Style { font: mono_font(14.0), color: .Some(rgb(C_ON_SURFACE)), ..square_base() })
-    let phase_s = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE_VARIANT), 1.04)
-    let tag_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(C_ON_SURFACE_VARIANT), 1.1)
-    let dot = v.style(ui.Style { bg: .Some(accent(sess.phase)), ..square_base() })
+fn session_row(pal: Palette, sess: Session, today: i64, i: u64, mut v: ui.View<Msg>) {
+    let mono_s = v.style(ui.Style { font: mono_font(14.0), color: .Some(rgb(pal.on_surface)), ..square_base() })
+    let phase_s = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.04)
+    let tag_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.1)
+    let dot = v.style(ui.Style { bg: .Some(accent(pal, sess.phase)), ..square_base() })
     v.row("row-${i}", ui.Box {
         w: .Fill
         h: .Hug
@@ -776,12 +920,213 @@ fn session_row(sess: Session, today: i64, i: u64, mut v: ui.View<Msg>) {
     })
 }
 
+// --- Settings view ---------------------------------------------------------
+
+fn draw_settings(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    v.col("main", ui.Box {
+        w: .Fill
+        h: .Fill
+        align: .Center
+        justify: .Start
+        pad: ui.Insets { left: 24.0, top: 16.0, right: 24.0, bottom: 12.0 }
+    }, |mut v| {
+        v.col("settings", ui.Box { w: .Fill, max_w: CONTENT_MAX_W, h: .Hug, gap: 12.0 }, |mut v| {
+            settings_theme_card(s, pal, mut v)
+            settings_ringtone_card(s, pal, mut v)
+            settings_auto_card(s, pal, mut v)
+        })
+    })
+}
+
+fn settings_card_style(pal: Palette, mut v: ui.View<Msg>) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(pal.surface_low))
+        border_w: 1.0
+        border: .Some(rgb(pal.outline_variant))
+        pad: ui.Insets.all(16.0)
+        ..square_base()
+    })
+}
+
+fn settings_section_header(pal: Palette, title: str, hint: str, mut v: ui.View<Msg>) {
+    let title_s = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface), 1.04)
+    let hint_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.1)
+    v.row("section-header", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }, |mut v| {
+        v.text("title", title, title_s)
+        v.text("hint", hint, hint_s)
+    })
+}
+
+fn settings_theme_card(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let card = settings_card_style(pal, mut v)
+    let items = themes()
+    v.col("section-theme", ui.Box { w: .Fill, h: .Hug, style: card, gap: 10.0 }, |mut v| {
+        settings_section_header(pal, "THEME", "PALETTE APPLIES TO EVERY VIEW", mut v)
+        let cols: [ui.GridTrack; 4] = [.Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]
+        v.grid("theme-grid", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }, cols, |mut v| {
+            for i in 0..4u64 {
+                theme_option(s, pal, items[i], mut v)
+            }
+        })
+    })
+}
+
+fn theme_option(s: State, pal: Palette, theme: Theme, mut v: ui.View<Msg>) {
+    let active = s.settings.theme == theme
+    let key = "theme-${theme.key()}"
+    let id = v.scope_id().child(key)
+    let border_c = if active { accent(pal, .Focus) } else { rgb(pal.outline_variant) }
+    let border_w = if active { 2.0 } else { 1.0 }
+    let bg: Option<ui.Color> = if active { .Some(rgb(pal.surface_high)) } else { .Some(rgb(pal.field_bg)) }
+    let st = v.style(ui.Style {
+        bg
+        hover_bg: .Some(rgb(pal.surface_high))
+        pressed_bg: .Some(rgb(pal.surface_highest))
+        border_w
+        border: .Some(border_c)
+        pad: ui.Insets.all(10.0)
+        focus_for: id
+        ..square_base()
+    })
+    let sw = theme_swatches(theme)
+    let cols: [ui.GridTrack; 5] = [.Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]
+    v.col(key, ui.Box { w: .Fill, h: .Hug, style: st, gap: 8.0 }, |mut v| {
+        let swatch_frame = v.style(ui.Style {
+            border_w: 1.0
+            border: .Some(rgb(pal.outline_variant))
+            clip_children: true
+            ..square_base()
+        })
+        v.grid("swatch", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, style: swatch_frame }, cols, |mut v| {
+            for i in 0..5u64 {
+                let band = v.style(ui.Style { bg: .Some(rgb(sw[i])), ..square_base() })
+                v.rect("band-${i}", ui.Box.fill().with_style(band))
+            }
+        })
+        v.row("meta", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }, |mut v| {
+            let name_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface), 0.8)
+            v.text("name", theme.label(), name_s)
+            let state_color = if active { accent(pal, .Focus) } else { rgb(pal.on_surface_variant) }
+            let state_s = label_style(mut v, 10.0, ui.FACE_SEMIBOLD, state_color, 0.8)
+            v.text("state", if active { "ACTIVE" } else { "USE" }, state_s)
+        })
+    })
+    v.on_click(.SetTheme(theme))
+}
+
+fn settings_ringtone_card(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let card = settings_card_style(pal, mut v)
+    let items = ringtones()
+    v.col("section-ringtone", ui.Box { w: .Fill, h: .Hug, style: card, gap: 8.0 }, |mut v| {
+        settings_section_header(pal, "NOTIFICATION RINGTONE", "PLAYS ON PHASE COMPLETION", mut v)
+        let cols: [ui.GridTrack; 7] = [
+            .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 },
+            .Fixed { pt: 112.0 },
+        ]
+        v.grid("ringtone-grid", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, cols, |mut v| {
+            for i in 0..6u64 {
+                ringtone_button(s, pal, items[i], mut v)
+            }
+            preview_button(pal, mut v)
+        })
+    })
+}
+
+fn ringtone_button(s: State, pal: Palette, ringtone: Ringtone, mut v: ui.View<Msg>) {
+    let active = s.settings.ringtone == ringtone
+    let key = "ringtone-${ringtone.key()}"
+    let id = v.scope_id().child(key)
+    let border_c = if active { accent(pal, .Focus) } else { rgb(pal.outline_variant) }
+    let border_w = if active { 2.0 } else { 1.0 }
+    let bg: Option<ui.Color> = if active { .Some(rgb(pal.surface_high)) } else { .None }
+    let fg = if active { rgb(pal.on_surface) } else { rgb(pal.on_surface_variant) }
+    let st = v.style(ui.Style {
+        bg
+        hover_bg: .Some(rgb(pal.surface_high))
+        pressed_bg: .Some(rgb(pal.surface_highest))
+        border_w
+        border: .Some(border_c)
+        color: .Some(fg)
+        hover_color: .Some(rgb(pal.on_surface))
+        pressed_color: .Some(rgb(pal.on_surface))
+        font: ui.Font { size_pt: 11.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 0.9, align: ui.TextAlign.Center }
+        pad: ui.Insets.xy(4.0, 0.0)
+        focus_for: id
+        ..square_base()
+    })
+    v.button_box(key, ringtone.label(), .Fill, .Fixed { pt: 36.0 }, st, .SetRingtone(ringtone))
+}
+
+fn preview_button(pal: Palette, mut v: ui.View<Msg>) {
+    let key = "ringtone-preview"
+    let id = v.scope_id().child(key)
+    let accent_c = accent(pal, .Focus)
+    let st = v.style(ui.Style {
+        bg: .None
+        hover_bg: .Some(rgb(pal.surface_high))
+        pressed_bg: .Some(rgb(pal.surface_highest))
+        border_w: 1.0
+        border: .Some(accent_c)
+        color: .Some(accent_c)
+        hover_color: .Some(rgb(pal.on_surface))
+        pressed_color: .Some(rgb(pal.on_surface))
+        font: ui.Font { size_pt: 11.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 1.0, align: ui.TextAlign.Center }
+        pad: ui.Insets.xy(8.0, 0.0)
+        focus_for: id
+        ..square_base()
+    })
+    v.button_box(key, "PREVIEW", .Fill, .Fixed { pt: 36.0 }, st, .PreviewRingtone)
+}
+
+fn settings_auto_card(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let card = settings_card_style(pal, mut v)
+    let title_s = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface), 1.04)
+    let desc_s = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, rgb(pal.on_surface_variant), 1.1)
+    let on = s.settings.auto_start
+    v.col("section-auto", ui.Box { w: .Fill, h: .Hug, style: card }, |mut v| {
+        v.row("auto-row", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 16.0 }, |mut v| {
+            v.col("auto-copy", ui.Box { w: .Hug, h: .Hug, gap: 4.0 }, |mut v| {
+                v.text("auto-title", "AUTO-START", title_s)
+                v.text("auto-desc", "WHEN ON, COMPLETING A PHASE STARTS THE NEXT COUNTDOWN", desc_s)
+            })
+            auto_toggle_button(pal, on, mut v)
+        })
+    })
+}
+
+fn auto_toggle_button(pal: Palette, on: bool, mut v: ui.View<Msg>) {
+    let key = "auto-toggle"
+    let id = v.scope_id().child(key)
+    let accent_c = accent(pal, .Focus)
+    let ink_on = on_accent(pal, .Focus)
+    let bg: Option<ui.Color> = if on { .Some(accent_c) } else { .None }
+    let hover_bg: Option<ui.Color> = if on { .Some(accent_hover(pal, .Focus)) } else { .Some(rgb(pal.surface_high)) }
+    let pressed_bg: Option<ui.Color> = if on { .Some(accent_pressed(pal, .Focus)) } else { .Some(rgb(pal.surface_highest)) }
+    let fg = if on { ink_on } else { rgb(pal.on_surface_variant) }
+    let hover_fg = if on { ink_on } else { rgb(pal.on_surface) }
+    let st = v.style(ui.Style {
+        bg
+        hover_bg
+        pressed_bg
+        border_w: 1.0
+        border: .Some(accent_c)
+        color: .Some(fg)
+        hover_color: .Some(hover_fg)
+        pressed_color: .Some(hover_fg)
+        font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 1.0, align: ui.TextAlign.Center }
+        pad: ui.Insets.xy(16.0, 0.0)
+        focus_for: id
+        ..square_base()
+    })
+    let label = if on { "AUTO: ON" } else { "AUTO: OFF" }
+    v.button_box(key, label, .Fixed { pt: 132.0 }, .Fixed { pt: 36.0 }, st, .ToggleAutoStart)
+}
+
 // --- Event handling --------------------------------------------------------
 
 /// Advance the pure state machine in `state.blood`, schedule the next 1-second tick while
-/// running, schedule the completion-flash clear, and run the isolated effects (today refresh,
-/// session recording/persistence, sound/notification). Ticks carry the run token so stale
-/// timers after pause/reset/skip/transition are ignored instead of double-ticking.
+/// running, schedule the completion-flash clear, persist settings changes, and run the isolated
+/// effects (today refresh, session recording/persistence, sound/notification).
 pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Effects } {
     let was_running = s.running
     let prev_run = s.run_id
@@ -790,6 +1135,7 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
     let prev_focus_seconds = s.focus_seconds
     let prev_log_len = s.sessions.len()
     let prev_clear_armed = s.clear_armed
+    let prev_settings = s.settings
     s = update(move s, msg)
     match msg {
         .Toggle => {
@@ -813,8 +1159,13 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                         record_focus(mut s, day, minute, session_minutes(prev_focus_seconds))
                         Effects.save_log(s.sessions)
                     }
-                    Effects.alert(prev_phase, s.phase)
+                    Effects.alert(prev_phase, s.phase, s.settings.ringtone)
                     cmds.after(std.time.millis(1200), .ClearFlash(s.flash_seq))
+                    // Auto-start ON: the pure transition already began the next phase under a
+                    // fresh run id, so schedule its next one-second tick.
+                    if s.running {
+                        cmds.after(std.time.millis(1000), .Tick(s.run_id))
+                    }
                 }
             }
         }
@@ -825,11 +1176,32 @@ pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
                 s.today_day = day
             }
         }
-        .ToggleView => {
-            let (day, minute) = Effects.now()
-            let _ = minute
-            s.today_day = day
+        .CycleView => {
+            if s.view == View.Stats {
+                let (day, minute) = Effects.now()
+                let _ = minute
+                s.today_day = day
+            }
         }
+        .SetTheme(_) => {
+            if s.settings.theme != prev_settings.theme {
+                Effects.save_settings(s.settings)
+            }
+        }
+        .SetRingtone(_) => {
+            if s.settings.ringtone != prev_settings.ringtone {
+                Effects.save_settings(s.settings)
+            }
+        }
+        .ToggleAutoStart => {
+            if s.settings.auto_start != prev_settings.auto_start {
+                Effects.save_settings(s.settings)
+            }
+        }
+        .PreviewRingtone => {
+            Effects.preview_ringtone(s.settings.ringtone)
+        }
+        .DismissBanner => {}
         .ClearLog => {
             if prev_clear_armed && s.sessions.len() != prev_log_len {
                 Effects.save_log(s.sessions)

@@ -29,3 +29,68 @@ test "log file envelope round-trips sessions through JSON" {
     }
     assert bad
 }
+
+test "settings envelope round-trips every theme/ringtone/auto-start combination" {
+    let ts = themes()
+    let rs = ringtones()
+    for vi in 0..4u64 {
+        for ri in 0..6u64 {
+            let desired = Settings {
+                theme: ts[vi]
+                ringtone: rs[ri]
+                auto_start: (vi + ri) % 2u64 == 0u64
+            }
+            let doc = SettingsDoc { version: 1u32, settings: desired }
+            let text = std.json.encode(doc)
+            let back: SettingsDoc = std.json.decode<SettingsDoc>(text) ?? SettingsDoc {}
+            assert back.version == 1u32
+            assert back.settings == desired
+        }
+    }
+
+    // Decoded tag names are stable and defaults survive an empty envelope.
+    let decoded: SettingsDoc = std.json.decode<SettingsDoc>(
+        "{\"version\":1,\"settings\":{\"theme\":\"LightPaper\",\"ringtone\":\"Submarine\",\"auto_start\":true}}"
+    ) ?? SettingsDoc {}
+    assert decoded.settings == Settings { theme: .LightPaper, ringtone: .Submarine, auto_start: true }
+    let empty: SettingsDoc = std.json.decode<SettingsDoc>("{}") ?? SettingsDoc {}
+    assert empty.settings == Settings {}
+
+    // Corrupt JSON is a recoverable decode failure, never a crash.
+    let bad = try {
+        let _ = std.json.decode<SettingsDoc>("not json")?
+        false
+    } catch {
+        std.json.Bad { .. } => true
+    }
+    assert bad
+}
+
+test "live settings save/load writes settings.json under HOME and tolerates missing or corrupt files" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let home = std.r#test.TempDir.path(dir)
+        let file = std.path.join(
+            std.path.join(std.path.join(std.path.join(home, "Library"), "Application Support"), "pomo-app"),
+            "settings.json",
+        )
+        let env = std.sys.EnvMap.from([("HOME", home.clone())])?
+        provide { std.sys.SystemFs, std.sys.Env.Fixed(move env), std.sys.Clock.Live, std.sys.SystemProcess, Effects.Live } {
+            // Missing file falls back to defaults.
+            assert Effects.load_settings() == Settings {}
+            let desired = Settings { theme: .TokyoNight, ringtone: .Mute, auto_start: true }
+            Effects.save_settings(desired)
+            assert Effects.load_settings() == desired
+            // Changing settings overwrites the file cleanly.
+            let next = Settings { theme: .LightPaper, ringtone: .Hero, auto_start: false }
+            Effects.save_settings(next)
+            assert Effects.load_settings() == next
+            let text = std.sys.Fs.read_text(file)?
+            assert text.contains("LightPaper") && text.contains("Hero")
+            // Corrupt JSON falls back to defaults instead of crashing.
+            std.sys.write_text(file, "not json")?
+            assert Effects.load_settings() == Settings {}
+        }
+    }
+}

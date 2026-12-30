@@ -4,7 +4,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_NAME="Pomo"
-VERSION="0.1.0"
+VERSION="0.2.0"
 BUNDLE_ID="com.lordmodh.pomo"
 export PATH="$HOME/.blood/bin:$PATH"
 
