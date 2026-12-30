@@ -41,19 +41,35 @@ The latest release provides two Apple Silicon (`arm64`) artifacts:
 
 ### Gatekeeper / unsigned build
 
-The app is **ad-hoc signed** for local distribution and is **not notarized** with an Apple Developer ID. On first launch macOS may say that the app cannot be opened or is from an unidentified developer.
+The app is **ad-hoc signed** for local distribution and is **not notarized** with an Apple Developer ID. This is why macOS may show:
 
-To open it:
+> “Apple could not verify ‘Pomo.app’ is free of malware that may harm your Mac or compromise your privacy.”
 
-1. Right-click (or Control-click) **Pomo.app** in Finder, choose **Open**, then confirm **Open**.
-2. If macOS still blocks it, remove the quarantine attribute from Terminal:
+This warning appears for locally built/ad-hoc signed apps that were downloaded from the internet; it does not mean the app contains malware. On macOS 15 and later, right-clicking **Open** may not be offered. Use one of these methods instead:
 
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Pomo.app
-   open /Applications/Pomo.app
-   ```
+**Option 1 — System Settings (macOS 15+)**
 
-Only download POMO from the official release page linked above.
+1. Drag **Pomo.app** into **Applications**, then try to open it once so the warning appears and dismiss it.
+2. Open **System Settings → Privacy & Security**.
+3. Scroll down to the **Security** section and click **Open Anyway** next to `Pomo.app`.
+4. Authenticate and confirm **Open**.
+
+**Option 2 — Terminal (removes the download quarantine flag)**
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Pomo.app
+open /Applications/Pomo.app
+```
+
+To verify the flag was removed:
+
+```bash
+xattr -l /Applications/Pomo.app
+```
+
+If you see a “damaged” message, make sure the app is in `/Applications` and run the `xattr` command above again. Only download POMO from the official release page linked above.
+
+A completely warning-free download requires signing with an Apple Developer ID certificate and notarizing the app with Apple's notary service; this repository's release artifacts are ad-hoc signed only.
 
 ## Build from source
 
