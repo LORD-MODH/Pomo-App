@@ -1,6 +1,6 @@
 cask "pomo" do
   version "0.2.0"
-  sha256 "a28274f66c140349c225acfbe93290a107405592fb3cc68a4ab1586f389323a7"
+  sha256 "9b7b24dbbaf4ef1c218593db7df4bd5cbacbf043140a6e4014e3f49075756a80"
 
   url "https://github.com/LORD-MODH/Pomo-App/releases/download/v#{version}/Pomo-macOS-arm64.dmg"
   name "POMO"

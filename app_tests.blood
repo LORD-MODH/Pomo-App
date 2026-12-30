@@ -1208,3 +1208,180 @@ test "window surface enforces minimum content size and matches the persisted pal
         assert dark_ok
     }
 }
+
+test "segmented tabs stay centered, aligned, and stable across views and phases" {
+    provide { Effects.Quiet } {
+        let sizes: [(f32, f32); 4] = [
+            (WINDOW_MIN_W, WINDOW_MIN_H),
+            (800.0, 640.0),
+            (960.0, 640.0),
+            (1440.0, 900.0),
+        ]
+        let views: [View; 3] = [View.Timer, View.Stats, View.Settings]
+        let phases: [Phase; 3] = [Phase.Focus, Phase.ShortBreak, Phase.LongBreak]
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        for i in 0..4u64 {
+            let (vw, vh) = sizes[i]
+            let timer = State {
+                settings: Settings { auto_start: true, ..Settings {} }
+            }
+            w.input_with(mut timer, ui.Input.Resize { width: vw, height: vh }, test_draw, on)
+            let _ = w.step_with(timer.clone(), mut sh, ui.OutlineText {}, test_draw)
+
+            let .Some(tabs) = w.rect_of(root_id().child("header").child("header-row").child("tabs")) else { assert false; return }
+            let .Some(vtabs) = w.rect_of(root_id().child("view-switcher").child("view-bar").child("view-tabs")) else { assert false; return }
+            let tabs_mid = tabs.x + tabs.w / 2.0
+            let vtabs_mid = vtabs.x + vtabs.w / 2.0
+            let window_mid = vw / 2.0
+            assert (tabs_mid - window_mid).abs() < 0.1
+            assert (vtabs_mid - window_mid).abs() < 0.1
+            assert (tabs_mid - vtabs_mid).abs() < 0.1
+            assert (tabs.x - vtabs.x).abs() < 1.0
+
+            // Phase segments share padding and keep widths proportional to their labels.
+            let .Some(pf) = w.rect_of(tab_id("focus")) else { assert false; return }
+            let .Some(ps) = w.rect_of(tab_id("short")) else { assert false; return }
+            let .Some(pl) = w.rect_of(tab_id("long")) else { assert false; return }
+            assert pf.w > 60.0 && pf.w < 68.0
+            assert ps.w > 108.0 && ps.w < 116.0
+            assert pl.w > 100.0 && pl.w < 108.0
+            assert ps.w > pl.w && pl.w > pf.w
+            assert pf.h == ps.h && ps.h == pl.h && pf.h > 31.0 && pf.h < 33.0
+            assert (ps.x - (pf.x + pf.w) - 1.0).abs() < 0.05
+            assert (pl.x - (ps.x + ps.w) - 1.0).abs() < 0.05
+
+            // View segments are equal-width and evenly ordered with 1pt dividers.
+            let .Some(vt) = w.rect_of(view_tab_id("timer")) else { assert false; return }
+            let .Some(vs) = w.rect_of(view_tab_id("stats")) else { assert false; return }
+            let .Some(vst) = w.rect_of(view_tab_id("settings")) else { assert false; return }
+            assert (vt.w - vs.w).abs() < 0.01 && (vs.w - vst.w).abs() < 0.01
+            assert vt.h == vs.h && vs.h == vst.h && vt.h > 31.0 && vt.h < 33.0
+            assert (vs.x - (vt.x + vt.w) - 1.0).abs() < 0.05
+            assert (vst.x - (vs.x + vs.w) - 1.0).abs() < 0.05
+
+            // Worst-case AUTO header content keeps clear of the centered phase tabs.
+            let .Some(word) = w.rect_of(root_id().child("header").child("header-row").child("brand").child("wordmark")) else { assert false; return }
+            let .Some(auto_ind) = w.rect_of(auto_indicator_id()) else { assert false; return }
+            let .Some(pips) = w.rect_of(root_id().child("header").child("header-row").child("round").child("pips")) else { assert false; return }
+            let .Some(round) = w.rect_of(root_id().child("header").child("header-row").child("round")) else { assert false; return }
+            assert word.x + word.w < tabs.x - 1.0
+            assert tabs.x + tabs.w < auto_ind.x - 1.0
+            assert pips.x + pips.w <= round.x + round.w + 0.5
+
+            // Selecting any phase keeps the bar geometry fixed.
+            for j in 0..3u64 {
+                let st = State {
+                    phase: phases[j]
+                    settings: Settings { auto_start: true, ..Settings {} }
+                }
+                w.invalidate()
+                let _ = w.step_with(st, mut sh, ui.OutlineText {}, test_draw)
+                let .Some(f2) = w.rect_of(tab_id("focus")) else { assert false; return }
+                let .Some(s2) = w.rect_of(tab_id("short")) else { assert false; return }
+                let .Some(l2) = w.rect_of(tab_id("long")) else { assert false; return }
+                assert (f2.x - pf.x).abs() < 0.01 && (f2.w - pf.w).abs() < 0.01
+                assert (s2.x - ps.x).abs() < 0.01 && (s2.w - ps.w).abs() < 0.01
+                assert (l2.x - pl.x).abs() < 0.01 && (l2.w - pl.w).abs() < 0.01
+            }
+
+            // Switching Timer/Stats/Settings never moves or resizes the view switcher.
+            for j in 0..3u64 {
+                let st = State {
+                    view: views[j]
+                    settings: Settings { auto_start: true, ..Settings {} }
+                }
+                w.invalidate()
+                let _ = w.step_with(st, mut sh, ui.OutlineText {}, test_draw)
+                let .Some(t2) = w.rect_of(view_tab_id("timer")) else { assert false; return }
+                let .Some(s2) = w.rect_of(view_tab_id("stats")) else { assert false; return }
+                let .Some(st2) = w.rect_of(view_tab_id("settings")) else { assert false; return }
+                assert (t2.x - vt.x).abs() < 0.01 && (t2.y - vt.y).abs() < 0.01 && (t2.w - vt.w).abs() < 0.01
+                assert (s2.x - vs.x).abs() < 0.01 && (s2.y - vs.y).abs() < 0.01 && (s2.w - vs.w).abs() < 0.01
+                assert (st2.x - vst.x).abs() < 0.01 && (st2.y - vst.y).abs() < 0.01 && (st2.w - vst.w).abs() < 0.01
+                if views[j] is View.Timer {
+                    assert w.rect_of(tab_id("focus")) is .Some(_)
+                } else {
+                    assert w.rect_of(tab_id("focus")) is .None
+                }
+            }
+        }
+    }
+}
+
+@derive(Copy)
+struct LabelProbe {
+    buttons: u64 = 0u64
+    trimmed: u64 = 0u64
+    centered: u64 = 0u64
+    rect_ok: u64 = 0u64
+}
+
+impl ui.engine.Backend for LabelProbe {
+    fn present(mut sh: LabelProbe, decl: ui.engine.Decl, shown: ui.engine.Shown, out: ui.engine.Projected, kind: ui.engine.FrameKind) {
+        let _ = out
+        let _ = kind
+        for i in 0..shown.id.len() {
+            // Editable duration fields share `Kind.Button` so the text system can lay them
+            // out, but they are not buttons and intentionally use default field text metrics.
+            let is_duration_field = shown.id[i] == duration_id("focus")
+                || shown.id[i] == duration_id("short")
+                || shown.id[i] == duration_id("long")
+            if shown.kind[i] is ui.engine.Kind.Button && !is_duration_field {
+                sh.buttons = sh.buttons + 1u64
+                let btn = shown.presented[i]
+                let st = decl.styles[decl.style[i].to_u64()]
+                if st.text_trim == ui.TextTrim.Cap { sh.trimmed = sh.trimmed + 1u64 }
+                let tr = ui.engine.button_text_rect(btn, st.pad)
+                if tr.w > 0.0 && tr.h > 0.0
+                    && tr.x >= btn.x - 0.01 && tr.y >= btn.y - 0.01
+                    && tr.x + tr.w <= btn.x + btn.w + 0.01
+                    && tr.y + tr.h <= btn.y + btn.h + 0.01 {
+                    sh.rect_ok = sh.rect_ok + 1u64
+                }
+                let dx = (btn.x + btn.w / 2.0) - (tr.x + tr.w / 2.0)
+                let dy = (btn.y + btn.h / 2.0) - (tr.y + tr.h / 2.0)
+                if dx.abs() < 0.05 && dy.abs() < 0.05 {
+                    sh.centered = sh.centered + 1u64
+                }
+            }
+        }
+    }
+    fn access(mut sh: LabelProbe, a: ui.engine.Access) {
+        let _ = sh
+        let _ = a
+    }
+    fn fullscreen(mut sh: LabelProbe) { let _ = sh }
+    fn projects_paint() -> bool { false }
+}
+
+test "all tab and button labels are cap-trimmed and centered across themes and views" {
+    provide { Effects.Quiet } {
+        let w = open_scene()
+        let views: [View; 3] = [View.Timer, View.Stats, View.Settings]
+        let auto_states: [bool; 2] = [false, true]
+        for theme in themes() {
+            for v in views {
+                for j in 0..2u64 {
+                    let st = State {
+                        view: v
+                        settings: Settings { theme, auto_start: auto_states[j], ..Settings {} }
+                        today_day: 100i64
+                        ..init()
+                    }
+                    w.invalidate()
+                    let probe = LabelProbe {}
+                    let _ = w.step_with(st, mut probe, ui.OutlineText {}, test_draw)
+                    assert probe.buttons > 0u64
+                    assert probe.trimmed == probe.buttons
+                    assert probe.centered == probe.buttons
+                    assert probe.rect_ok == probe.buttons
+                    if v is View.Settings {
+                        // 3 view tabs + 6 ringtones + PREVIEW + AUTO toggle.
+                        assert probe.buttons >= 11u64
+                    }
+                }
+            }
+        }
+    }
+}
