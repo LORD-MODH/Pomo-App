@@ -1,0 +1,18 @@
+# Packaged macOS artifacts
+dist/
+build/
+.build/
+
+# Local build outputs
+pomo-app
+*.dmg
+*.zip
+
+# Local logs and session data
+*.log
+*.session
+sessions.json
+*.sessions.json
+
+# macOS metadata
+.DS_Store

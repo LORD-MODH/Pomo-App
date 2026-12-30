@@ -1,0 +1,43 @@
+/// Entry point for the native POMO desktop window.
+namespace pomo_app
+
+/// Window-level shell state: the pure app state plus the uploaded brand-logo texture handle.
+struct Shell {
+    state: State
+    logo: ui.ImageId
+}
+
+fn shell_draw(s: Shell, mut v: ui.View<Msg>) {
+    draw(s.state, s.logo, mut v)
+}
+
+fn shell_on(mut s: Shell, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { Effects } {
+    on(mut s.state, move msg, move cmds)
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host, Effects.Live } {
+        let sessions = Effects.load_log()
+        let (day, _) = Effects.now()
+        let start = State { sessions, today_day: day, ..init() }
+        let sh = ui.Window.open(
+            WINDOW_W,
+            WINDOW_H,
+            "POMO — Pomodoro Timer",
+            ui.tokens.Theme.Dark,
+            ui.SurfaceMode.Standard {},
+        )
+        if !sh.is_open() { return 2u8 }
+        defer sh.close()
+        let pixels = logo_rgba()
+        let logo = if pixels.len() == LOGO_SIZE * LOGO_SIZE * 4u64 {
+            sh.upload_image(pixels.view_of(), LOGO_SIZE, LOGO_SIZE)
+        } else {
+            ui.ImageId.none()
+        }
+        let shell = Shell { state: start, logo }
+        let scene = ui.Scene.new<Msg>(WINDOW_W, WINDOW_H)
+        sh.run_with(mut scene, mut shell, 16u64, shell_draw, shell_on)
+        0u8
+    }
+}

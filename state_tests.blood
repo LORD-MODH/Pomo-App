@@ -1,0 +1,528 @@
+/// Deterministic tests for the pure Pomodoro state machine (no window, no clock, no I/O).
+namespace pomo_app
+
+/// Start a paused state and feed it exactly enough ticks to finish its current phase.
+fn complete_phase(s: State) -> State {
+    let cur = update(s.clone(), .Toggle)
+    let id = cur.run_id
+    let n = cur.remaining.to_u64()
+    for _ in 0..n {
+        cur = update(move cur, .Tick(id))
+    }
+    cur
+}
+
+test "initial state is a paused 25 minute focus round" {
+    let s = init()
+    assert s.phase == Phase.Focus
+    assert s.remaining == FOCUS_SECONDS && s.remaining == 1500u32
+    assert !s.running
+    assert s.round == 1u32
+    assert s.view == View.Timer
+    assert s.focus_seconds == 1500u32 && s.short_seconds == 300u32 && s.long_seconds == 900u32
+    assert s.focus_draft is .None && s.short_draft is .None && s.long_draft is .None
+    assert s.duration_text(.Focus) == "25:00"
+    assert s.duration_text(.ShortBreak) == "05:00"
+    assert s.duration_text(.LongBreak) == "15:00"
+    assert s.flash_phase == .None && s.flash_seq == 0u64
+    assert s.sessions.len() == 0u64
+    assert format_time(s.remaining) == "25:00"
+    assert phase_duration_matches()
+}
+
+fn phase_duration_matches() -> bool {
+    Phase.Focus.default_seconds() == 1500u32
+        && Phase.ShortBreak.default_seconds() == 300u32
+        && Phase.LongBreak.default_seconds() == 900u32
+        && Phase.Focus.min_seconds() == 10u32 && Phase.Focus.max_seconds() == 7200u32
+        && Phase.ShortBreak.min_seconds() == 10u32 && Phase.ShortBreak.max_seconds() == 3600u32
+        && Phase.LongBreak.min_seconds() == 10u32 && Phase.LongBreak.max_seconds() == 3600u32
+}
+
+test "toggle starts and pauses; ticks only count while running" {
+    let s0 = init()
+    let s1 = update(s0, .Toggle)
+    assert s1.running && s1.run_id == 1u64 && s1.remaining == 1500u32
+
+    let s2 = update(s1.clone(), .Tick(1u64))
+    assert s2.running && s2.remaining == 1499u32
+    let s3 = update(s2, .Tick(1u64))
+    assert s3.remaining == 1498u32
+
+    let paused = update(s3, .Toggle)
+    assert !paused.running
+    let ignored = update(paused.clone(), .Tick(1u64))
+    assert ignored.remaining == 1498u32 && !ignored.running
+
+    let resumed = update(paused, .Toggle)
+    assert resumed.running && resumed.run_id == 2u64
+    // A tick scheduled for the old run must not advance the new run.
+    let stale = update(resumed.clone(), .Tick(1u64))
+    assert stale.remaining == 1498u32
+    let fresh = update(resumed, .Tick(2u64))
+    assert fresh.remaining == 1497u32
+}
+
+test "reset restores the current phase and pauses" {
+    let started = update(init(), .Toggle)
+    let ticked = update(started, .Tick(1u64))
+    assert ticked.remaining == 1499u32
+    let reset_focus = update(ticked, .Reset)
+    assert reset_focus.phase == Phase.Focus
+    assert reset_focus.remaining == 1500u32 && !reset_focus.running
+
+    // Reset applies to the current phase, not always to Focus.
+    let short = update(init(), .Skip)
+    let short_running = update(short, .Toggle)
+    let short_id = short_running.run_id
+    let short_ticked = update(short_running, .Tick(short_id))
+    assert short_ticked.remaining == 299u32
+    let short_reset = update(short_ticked, .Reset)
+    assert short_reset.phase == Phase.ShortBreak
+    assert short_reset.remaining == 300u32 && !short_reset.running
+}
+
+test "skip advances focus to short break and increments the round" {
+    let s = init()
+    let b1 = update(s.clone(), .Skip)
+    assert b1.phase == Phase.ShortBreak && b1.remaining == 300u32 && b1.round == 1u32 && !b1.running
+    let f2 = update(b1.clone(), .Skip)
+    assert f2.phase == Phase.Focus && f2.remaining == 1500u32 && f2.round == 2u32
+    let b2 = update(f2.clone(), .Skip)
+    assert b2.phase == Phase.ShortBreak && b2.round == 2u32
+    let f3 = update(b2.clone(), .Skip)
+    assert f3.phase == Phase.Focus && f3.round == 3u32
+    let b3 = update(f3.clone(), .Skip)
+    assert b3.phase == Phase.ShortBreak && b3.round == 3u32
+    let f4 = update(b3.clone(), .Skip)
+    assert f4.phase == Phase.Focus && f4.round == 4u32
+
+    // Fourth focus round leads to a long break, then the cycle restarts at round 1.
+    let long = update(f4.clone(), .Skip)
+    assert long.phase == Phase.LongBreak && long.remaining == 900u32 && long.round == 4u32
+    let first = update(long, .Skip)
+    assert first.phase == Phase.Focus && first.remaining == 1500u32 && first.round == 1u32
+}
+
+test "ticks reach 00:00 and auto-transition focus to short break, paused" {
+    let run = State { phase: .Focus, remaining: 2u32, running: true, round: 1u32, run_id: 9u64 }
+    let one = update(run, .Tick(9u64))
+    assert one.phase == Phase.Focus && one.remaining == 1u32 && one.running
+    let done = update(one, .Tick(9u64))
+    assert done.phase == Phase.ShortBreak && done.remaining == 300u32 && !done.running
+    assert done.round == 1u32
+    // No stray tick can advance a phase that is not running.
+    let idle = update(done, .Tick(9u64))
+    assert idle.remaining == 300u32
+}
+
+test "completing four focus rounds reaches long break, then restarts the cycle" {
+    let s0 = init()
+
+    // Round 1 focus -> short break -> round 2 focus
+    let short1 = complete_phase(s0)
+    assert short1.phase == Phase.ShortBreak && short1.remaining == 300u32 && short1.round == 1u32 && !short1.running
+    let focus2 = complete_phase(short1)
+    assert focus2.phase == Phase.Focus && focus2.remaining == 1500u32 && focus2.round == 2u32
+
+    // Round 2 focus -> short break -> round 3 focus
+    let short2 = complete_phase(focus2)
+    assert short2.phase == Phase.ShortBreak && short2.round == 2u32
+    let focus3 = complete_phase(short2)
+    assert focus3.phase == Phase.Focus && focus3.round == 3u32
+
+    // Round 3 focus -> short break -> round 4 focus
+    let short3 = complete_phase(focus3)
+    assert short3.phase == Phase.ShortBreak && short3.round == 3u32
+    let focus4 = complete_phase(short3)
+    assert focus4.phase == Phase.Focus && focus4.round == 4u32
+
+    // Round 4 focus -> long break (15:00) -> round 1 focus
+    let long = complete_phase(focus4)
+    assert long.phase == Phase.LongBreak && long.remaining == 900u32 && long.round == 4u32 && !long.running
+    assert format_time(long.remaining) == "15:00"
+    let restarted = complete_phase(long)
+    assert restarted.phase == Phase.Focus && restarted.remaining == 1500u32 && restarted.round == 1u32
+}
+
+test "select jumps to a phase paused at full duration" {
+    let s = init()
+    let long = update(s, .Select(.LongBreak))
+    assert long.phase == Phase.LongBreak && long.remaining == 900u32 && long.round == 4u32 && !long.running
+
+    // Leaving the long break starts a fresh cycle.
+    let focus = update(long, .Select(.Focus))
+    assert focus.phase == Phase.Focus && focus.remaining == 1500u32 && focus.round == 1u32 && !focus.running
+
+    // Selecting a phase from mid-focus keeps the current round.
+    let r2 = update(update(init(), .Skip), .Skip)
+    assert r2.round == 2u32 && r2.phase == Phase.Focus
+    let r2_run = update(r2, .Toggle)
+    let r2_id = r2_run.run_id
+    let ticking = update(r2_run, .Tick(r2_id))
+    assert ticking.remaining == 1499u32
+    let short = update(ticking, .Select(.ShortBreak))
+    assert short.phase == Phase.ShortBreak && short.remaining == 300u32 && short.round == 2u32 && !short.running
+    // Completing a short break entered at round 2 advances to round 3.
+    let next = complete_phase(short)
+    assert next.phase == Phase.Focus && next.round == 3u32
+}
+
+test "the fourth round is never exceeded" {
+    let r4_short = State { phase: .ShortBreak, remaining: 1u32, running: true, round: 4u32, run_id: 3u64 }
+    let next = update(r4_short, .Tick(3u64))
+    assert next.phase == Phase.Focus && next.round == 4u32
+}
+
+test "format_time pads minutes and seconds" {
+    assert format_time(1500u32) == "25:00"
+    assert format_time(300u32) == "05:00"
+    assert format_time(900u32) == "15:00"
+    assert format_time(59u32) == "00:59"
+    assert format_time(61u32) == "01:01"
+    assert format_time(90u32) == "01:30"
+    assert format_time(7200u32) == "120:00"
+    assert format_time(0u32) == "00:00"
+}
+
+test "progress is the remaining fraction of the active phase" {
+    let full = init()
+    assert progress(full) == 1.0
+    let started = update(full.clone(), .Toggle)
+    let started_id = started.run_id
+    let ticked = update(started, .Tick(started_id))
+    let p = progress(ticked)
+    assert p < 1.0 && p > 0.99
+    let short = update(full, .Skip)
+    assert progress(short) == 1.0
+    let almost_done = State { phase: .ShortBreak, remaining: 1u32, running: true, round: 1u32, run_id: 1u64 }
+    let tail = progress(almost_done)
+    assert tail > 0.0 && tail < 0.01
+}
+
+// --- Duration steppers, editable MM:SS, reset defaults, and alert flash ----
+
+test "MM:SS parsing validates strict fields and clamps each phase to its bounds" {
+    // Valid MM:SS (one to three minute digits, exactly two second digits, 00..59).
+    assert parse_mmss("00:45") == .Some(45u32)
+    assert parse_mmss("01:30") == .Some(90u32)
+    assert parse_mmss("25:00") == .Some(1500u32)
+    assert parse_mmss("120:00") == .Some(7200u32)
+    assert parse_mmss(" 05:00 ") == .Some(300u32)
+    assert parse_mmss("1:30") == .Some(90u32)
+    assert parse_mmss("000:10") == .Some(10u32)
+
+    // Invalid strings: empty, malformed separators, non-digits, seconds >= 60, signs.
+    assert parse_mmss("") is .None
+    assert parse_mmss("25") is .None
+    assert parse_mmss("25:") is .None
+    assert parse_mmss(":00") is .None
+    assert parse_mmss("25:0") is .None
+    assert parse_mmss("25:000") is .None
+    assert parse_mmss("1:2:3") is .None
+    assert parse_mmss("ab:cd") is .None
+    assert parse_mmss("00:60") is .None
+    assert parse_mmss("00:99") is .None
+    assert parse_mmss("-1:00") is .None
+    assert parse_mmss("00:-1") is .None
+    assert parse_mmss("1000:00") is .None
+
+    // Valid but out of range values clamp to 00:10 minimum and 120:00 / 60:00 maximum.
+    assert parse_duration(.Focus, "00:45") == .Some(45u32)
+    assert parse_duration(.Focus, "00:05") == .Some(10u32)
+    assert parse_duration(.Focus, "00:10") == .Some(10u32)
+    assert parse_duration(.Focus, "190:00") == .Some(7200u32)
+    assert parse_duration(.ShortBreak, "01:30") == .Some(90u32)
+    assert parse_duration(.ShortBreak, "00:00") == .Some(10u32)
+    assert parse_duration(.ShortBreak, "99:00") == .Some(3600u32)
+    assert parse_duration(.LongBreak, "61:00") == .Some(3600u32)
+    assert parse_duration(.LongBreak, "00:60") is .None
+    assert parse_duration(.Focus, "not-a-time") is .None
+
+    // Stepper label rounding keeps any positive sub-minute duration readable as 1 MIN.
+    assert stepper_minutes(45u32) == 1u32
+    assert stepper_minutes(90u32) == 2u32
+    assert stepper_minutes(1500u32) == 25u32
+    assert session_minutes(15u32) == 1u32
+}
+
+test "duration adjustments step by 60 seconds and clamp to seconds bounds" {
+    let up = update(init(), .Adjust(.Focus, 1))
+    assert up.focus_seconds == 1560u32 && up.remaining == 1560u32
+    let down = update(up, .Adjust(.Focus, -1))
+    assert down.focus_seconds == 1500u32 && down.remaining == 1500u32
+
+    // Inactive phases change configured seconds only, never the countdown.
+    let short = update(down, .Adjust(.ShortBreak, 1))
+    assert short.short_seconds == 360u32 && short.remaining == 1500u32
+    let long = update(short, .Adjust(.LongBreak, 2))
+    assert long.long_seconds == 1020u32 && long.remaining == 1500u32
+
+    // Lower and upper clamping for every phase (00:10 .. 120:00 Focus, 00:10 .. 60:00 breaks).
+    let focus_lo = update(init(), .Adjust(.Focus, -100))
+    assert focus_lo.focus_seconds == 10u32 && focus_lo.remaining == 10u32
+    let focus_hi = update(init(), .Adjust(.Focus, 500))
+    assert focus_hi.focus_seconds == 7200u32 && focus_hi.remaining == 7200u32
+    let short_lo = update(init(), .Adjust(.ShortBreak, -99))
+    assert short_lo.short_seconds == 10u32 && short_lo.remaining == 1500u32
+    let short_hi = update(init(), .Adjust(.ShortBreak, 99))
+    assert short_hi.short_seconds == 3600u32
+    let long_lo = update(init(), .Adjust(.LongBreak, -99))
+    assert long_lo.long_seconds == 10u32
+    let long_hi = update(init(), .Adjust(.LongBreak, 99))
+    assert long_hi.long_seconds == 3600u32
+
+    // Steppers preserve second precision while adding or subtracting one minute.
+    let custom = State { focus_seconds: 45u32, remaining: 45u32, ..init() }
+    let plus = update(custom.clone(), .Adjust(.Focus, 1))
+    assert plus.focus_seconds == 105u32 && plus.remaining == 105u32
+    let minus = update(custom, .Adjust(.Focus, -1))
+    assert minus.focus_seconds == 10u32 && minus.remaining == 10u32
+}
+
+test "editable MM:SS drafts apply on commit, revert invalid input, and clamp bounds" {
+    // Typing only stores a draft; committed duration and countdown stay put until commit.
+    let typed = update(init(), .DurationInput(.Focus, "00:45"))
+    assert typed.focus_seconds == 1500u32 && typed.remaining == 1500u32
+    assert typed.focus_draft is .Some("00:45") && typed.duration_text(.Focus) == "00:45"
+
+    // Paused active phase: valid commit immediately updates its countdown.
+    let applied = update(typed, .CommitDuration(.Focus))
+    assert applied.focus_seconds == 45u32 && applied.remaining == 45u32
+    assert applied.focus_draft is .None && applied.duration_text(.Focus) == "00:45"
+
+    // Invalid input reverts to the previous valid MM:SS and leaves state unchanged.
+    let bad = update(applied.clone(), .DurationInput(.Focus, "12:99"))
+    assert bad.duration_text(.Focus) == "12:99"
+    let reverted = update(bad, .CommitDuration(.Focus))
+    assert reverted.focus_seconds == 45u32 && reverted.remaining == 45u32
+    assert reverted.focus_draft is .None && reverted.duration_text(.Focus) == "00:45"
+
+    // Commit clamps below-minimum and above-maximum valid values.
+    let low = update(update(init(), .DurationInput(.Focus, "00:05")), .CommitDuration(.Focus))
+    assert low.focus_seconds == 10u32 && low.remaining == 10u32 && low.duration_text(.Focus) == "00:10"
+    let high = update(update(init(), .DurationInput(.Focus, "150:00")), .CommitDuration(.Focus))
+    assert high.focus_seconds == 7200u32 && high.remaining == 7200u32 && high.duration_text(.Focus) == "120:00"
+    let break_high = update(update(init(), .DurationInput(.ShortBreak, "90:00")), .CommitDuration(.ShortBreak))
+    assert break_high.short_seconds == 3600u32 && break_high.remaining == 1500u32
+    assert break_high.duration_text(.ShortBreak) == "60:00"
+
+    // Inactive phase edit updates its configured seconds only; remaining is untouched.
+    let inactive = update(update(init(), .DurationInput(.ShortBreak, "01:30")), .CommitDuration(.ShortBreak))
+    assert inactive.short_seconds == 90u32 && inactive.remaining == 1500u32
+
+    // Running active phase keeps its current countdown until Reset or transition.
+    let running = update(init(), .Toggle)
+    let running_edit = update(update(running, .DurationInput(.Focus, "01:30")), .CommitDuration(.Focus))
+    assert running_edit.focus_seconds == 90u32 && running_edit.remaining == 1500u32 && running_edit.running
+    let reset = update(running_edit, .Reset)
+    assert reset.remaining == 90u32 && !reset.running
+
+    // Switching views commits any live draft; RESET DEFAULTS clears all drafts.
+    let view_switch = update(update(init(), .DurationInput(.LongBreak, "20:00")), .SetView(.Stats))
+    assert view_switch.long_seconds == 1200u32 && view_switch.long_draft is .None
+    let reset_defaults = update(update(init(), .DurationInput(.Focus, "00:15")), .ResetDurations)
+    assert reset_defaults.focus_seconds == 1500u32 && reset_defaults.focus_draft is .None
+    assert reset_defaults.remaining == 1500u32
+}
+
+test "custom 00:15 focus timer ticks to 00:00 and completes once into the short break" {
+    let edited = update(update(init(), .DurationInput(.Focus, "00:15")), .CommitDuration(.Focus))
+    assert edited.focus_seconds == 15u32 && edited.remaining == 15u32
+    let run = update(edited, .Toggle)
+    let id = run.run_id
+    let cur = run
+    for i in 0..14u64 {
+        cur = update(move cur, .Tick(id))
+        assert cur.phase == Phase.Focus && cur.running
+        assert cur.remaining == 14u32 - i.to_u32()
+        assert cur.sessions.len() == 0u64 && cur.flash_phase is .None
+    }
+    assert cur.remaining == 1u32
+    let done = update(move cur, .Tick(id))
+    assert done.phase == Phase.ShortBreak && done.remaining == 300u32 && !done.running
+    assert done.flash_phase == .Some(Phase.ShortBreak) && done.flash_seq == 1u64
+    // Stale ticks cannot complete it a second time.
+    let again = update(done, .Tick(id))
+    assert again.phase == Phase.ShortBreak && again.remaining == 300u32 && again.flash_seq == 1u64
+}
+
+test "active running adjustment keeps remaining until reset or transition" {
+    let running = update(init(), .Toggle)
+    let adj = update(running.clone(), .Adjust(.Focus, 5))
+    assert adj.focus_seconds == 1800u32 && adj.remaining == 1500u32 && adj.running
+
+    let reset = update(adj.clone(), .Reset)
+    assert reset.remaining == 1800u32 && !reset.running
+
+    // Transition uses configured durations.
+    let skip = update(adj.clone(), .Skip)
+    assert skip.phase == Phase.ShortBreak && skip.remaining == 300u32
+
+    // Adjusting the active running break does not move its countdown; reset does.
+    let short_run = update(skip, .Toggle)
+    let adj2 = update(short_run, .Adjust(.ShortBreak, 2))
+    assert adj2.short_seconds == 420u32 && adj2.remaining == 300u32 && adj2.running
+    let reset2 = update(adj2, .Reset)
+    assert reset2.remaining == 420u32 && !reset2.running
+
+    let focus = update(reset2.clone(), .Select(.Focus))
+    assert focus.remaining == 1800u32
+    let back = update(reset2, .Skip)
+    assert back.phase == Phase.Focus && back.remaining == 1800u32
+}
+
+test "select and auto-transition use configured durations" {
+    let adjusted = update(init(), .Adjust(.ShortBreak, 3))
+    let short = update(adjusted.clone(), .Select(.ShortBreak))
+    assert short.remaining == 480u32
+    let long = update(adjusted.clone(), .Adjust(.LongBreak, -10))
+    let long_sel = update(long, .Select(.LongBreak))
+    assert long_sel.remaining == 300u32
+
+    // Auto-transition from a running focus at 00:00 lands on the configured short break.
+    let run = State { phase: .Focus, remaining: 1u32, running: true, round: 1u32, run_id: 2u64,
+        short_seconds: 480u32, ..init() }
+    let done = update(run, .Tick(2u64))
+    assert done.phase == Phase.ShortBreak && done.remaining == 480u32
+}
+
+test "reset defaults restores 25/5/15 and only updates a paused timer" {
+    let base = update(init(), .Adjust(.Focus, 10))
+    let base2 = update(base, .Adjust(.ShortBreak, 3))
+    let base3 = update(base2, .Adjust(.LongBreak, 5))
+    assert base3.focus_seconds == 2100u32 && base3.short_seconds == 480u32 && base3.long_seconds == 1200u32
+    let paused = update(base3.clone(), .ResetDurations)
+    assert paused.focus_seconds == 1500u32 && paused.short_seconds == 300u32 && paused.long_seconds == 900u32
+    assert paused.remaining == 1500u32 && !paused.running
+
+    let running = update(base3, .Toggle)
+    let still = update(running, .ResetDurations)
+    assert still.focus_seconds == 1500u32 && still.remaining == 2100u32 && still.running
+    let reset = update(still, .Reset)
+    assert reset.remaining == 1500u32 && !reset.running
+}
+
+test "completion sets the next-phase flash and only the latest clear token dismisses it" {
+    let run = State { phase: .Focus, remaining: 1u32, running: true, round: 1u32, run_id: 7u64 }
+    let done = update(run, .Tick(7u64))
+    assert done.phase == Phase.ShortBreak && !done.running
+    assert done.flash_phase == .Some(Phase.ShortBreak) && done.flash_seq == 1u64
+
+    let stale = update(done.clone(), .ClearFlash(0u64))
+    assert stale.flash_phase == .Some(Phase.ShortBreak)
+    let cleared = update(done.clone(), .ClearFlash(1u64))
+    assert cleared.flash_phase == .None
+
+    // Any user interaction dismisses the flash.
+    let started = update(done, .Toggle)
+    assert started.flash_phase == .None && started.running
+
+    // Fourth focus round flashes the long-break accent and increments the token.
+    let r4 = State { phase: .Focus, remaining: 1u32, running: true, round: 4u32, run_id: 3u64,
+        flash_seq: 5u64, ..init() }
+    let long = update(r4, .Tick(3u64))
+    assert long.phase == Phase.LongBreak && long.remaining == 900u32
+    assert long.flash_phase == .Some(Phase.LongBreak) && long.flash_seq == 6u64
+}
+
+// --- Session log, stats, view switching, clear log -------------------------
+
+test "session log helpers compute today totals, streak, and formatting" {
+    let s0 = init()
+    record_focus(mut s0, 95i64, 600u32, 25u32)
+    record_focus(mut s0, 98i64, 625u32, 25u32)
+    record_focus(mut s0, 99i64, 570u32, 50u32)
+    record_focus(mut s0, 100i64, 565u32, 25u32)
+    record_focus(mut s0, 100i64, 610u32, 25u32)
+    let st = State { today_day: 100i64, ..s0 }
+
+    assert st.sessions.len() == 5u64
+    assert st.sessions_today() == 2u32
+    assert st.focus_minutes_today() == 50u32
+    assert st.active_today()
+    assert st.streak() == 3u32
+
+    // No session today yet: the streak counts back from yesterday, not broken.
+    let prior = State { today_day: 101i64, ..st.clone() }
+    assert !prior.active_today()
+    assert prior.sessions_today() == 0u32 && prior.focus_minutes_today() == 0u32
+    assert prior.streak() == 3u32
+
+    // A gap breaks the streak.
+    assert current_streak(st.sessions, 104i64) == 0u32
+
+    assert format_duration(0u32) == "0m"
+    assert format_duration(25u32) == "25m"
+    assert format_duration(60u32) == "1h"
+    assert format_duration(100u32) == "1h 40m"
+    assert format_duration(150u32) == "2h 30m"
+    assert format_clock(565u32) == "09:25"
+    assert format_clock(0u32) == "00:00"
+    assert format_clock(1439u32) == "23:59"
+    assert format_day_tag(100i64, 100i64) == "TODAY"
+    assert format_day_tag(99i64, 100i64) == "APR 10"
+    assert format_day_tag(90i64, 100i64) == "APR 01"
+    assert format_day_tag(0i64, 100i64) == "JAN 01"
+    assert format_day_tag(-1i64, 100i64) == "DEC 31"
+}
+
+test "view switching toggles Timer and Stats and disarms clear confirmation" {
+    let s = init()
+    assert s.view == View.Timer
+    let stats = update(s.clone(), .SetView(.Stats))
+    assert stats.view == View.Stats
+    let back = update(stats, .SetView(.Timer))
+    assert back.view == View.Timer
+    let toggled = update(s, .ToggleView)
+    assert toggled.view == View.Stats
+    let again = update(toggled, .ToggleView)
+    assert again.view == View.Timer
+
+    // Confirm-armed clears are disarmed by switching views.
+    let armed = update(with_one_session(), .SetView(.Stats))
+    let armed2 = update(armed, .ClearLog)
+    assert armed2.clear_armed && armed2.sessions.len() == 1u64
+    let left = update(armed2, .ToggleView)
+    assert !left.clear_armed && left.sessions.len() == 1u64
+}
+
+fn with_one_session() -> State {
+    let s = init()
+    record_focus(mut s, 10i64, 600u32, 25u32)
+    State { today_day: 10i64, view: View.Stats, ..s }
+}
+
+test "clear log requires two clicks and ignores clicks on an empty log" {
+    let s = with_one_session()
+    let empty = init()
+    let noop = update(empty.clone(), .ClearLog)
+    assert !noop.clear_armed && noop.sessions.len() == 0u64
+
+    let armed = update(s.clone(), .ClearLog)
+    assert armed.clear_armed && armed.sessions.len() == 1u64
+    let cleared = update(armed, .ClearLog)
+    assert !cleared.clear_armed && cleared.sessions.len() == 0u64
+    assert cleared.sessions_today() == 0u32 && cleared.streak() == 0u32
+
+    // Another interaction cancels the first click.
+    let armed2 = update(s.clone(), .ClearLog)
+    let cancelled = update(armed2, .SetView(.Timer))
+    assert !cancelled.clear_armed && cancelled.sessions.len() == 1u64
+
+    let armed3 = update(s.clone(), .ClearLog)
+    let stepper = update(armed3, .Adjust(.Focus, 1))
+    assert !stepper.clear_armed && stepper.sessions.len() == 1u64
+}
+
+test "record_focus keeps all sessions for stats while the log file format round-trips" {
+    let s = init()
+    record_focus(mut s, 20000i64, 725u32, 25u32)
+    record_focus(mut s, 20001i64, 900u32, 50u32)
+    assert s.sessions[0u64] == Session { day: 20000i64, minute: 725u32, minutes: 25u32, phase: .Focus }
+    assert s.sessions[1u64].minutes == 50u32 && s.sessions[1u64].day == 20001i64
+    // Session JSON is a stable numeric record with the phase tag.
+    let txt = std.json.encode(s.sessions[0u64])
+    let back: Session = std.json.decode<Session>(txt) ?? Session {}
+    assert back == s.sessions[0u64]
+}

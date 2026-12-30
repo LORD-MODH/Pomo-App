@@ -1,0 +1,143 @@
+/// Isolated side effects for `pomo_app`: local wall clock, JSON session-log persistence,
+/// completion sound, and macOS notification. The state machine in `state.blood` never calls this
+/// file; `view.on` and `main` ask for the `Effects` service, and tests use `Effects.Quiet`.
+namespace pomo_app
+
+/// The on-disk JSON envelope for the session log.
+@derive(std.Json)
+struct LogDoc {
+    version: u32 = 1u32
+    sessions: Vec<Session> = Vec.new()
+}
+
+/// Side-effect boundary for the app. Every method is best-effort and must not crash the UI.
+pub service Effects {
+    /// Local calendar day (days since 1970-01-01) and local minute of day.
+    fn now() -> (i64, u32)
+    /// Load previously persisted sessions, treating a missing/corrupt file as empty.
+    fn load_log() -> Vec<Session>
+    /// Persist the complete session list.
+    fn save_log(sessions: Vec<Session>)
+    /// Play the completion sound and post the local notification for a phase completion.
+    fn alert(completed: Phase, next: Phase)
+}
+
+/// Deterministic no-op layer used by headless tests: epoch day 0, minute 0, no files or sound.
+pub layer Effects.Quiet: Effects {
+    fn now() -> (i64, u32) { (0i64, 0u32) }
+    fn load_log() -> Vec<Session> { Vec.new() }
+    fn save_log(sessions: Vec<Session>) { let _ = sessions }
+    fn alert(completed: Phase, next: Phase) {
+        let _ = completed
+        let _ = next
+    }
+}
+
+const SESSIONS_FILE: str = "sessions.json"
+const DATA_DIR_NAME: str = "pomo-app"
+
+fn data_dir() -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var("HOME") {
+        .Some(home) => {
+            if home.len == 0u64 {
+                .None
+            } else if std.os.target() is .MacOs {
+                .Some(std.path.join(std.path.join(home, "Library"), "Application Support/${DATA_DIR_NAME}"))
+            } else {
+                .Some(std.path.join(home, ".local/share/${DATA_DIR_NAME}"))
+            }
+        }
+        .None => .None,
+    }
+}
+
+fn sessions_path() -> Option<str> needs { std.sys.Env } {
+    match data_dir() {
+        .Some(dir) => .Some(std.path.join(dir, SESSIONS_FILE))
+        .None => .None,
+    }
+}
+
+/// Live layer: real local clock, `$HOME` JSON log, background `afplay` + `osascript`. All
+/// failures are swallowed so unsupported hosts or denied notifications never break the timer.
+pub layer Effects.Live: Effects needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    fn now() -> (i64, u32) {
+        let wall = std.sys.Clock.wall()
+        try {
+            let dt = std.time.local(wall)?
+            let day = std.time.days_from_civil(dt.date)
+            let minute = dt.time.hour.to_u32() * 60u32 + dt.time.minute.to_u32()
+            (day, minute)
+        } catch {
+            std.sys.IoError { .. } => (0i64, 0u32),
+        }
+    }
+
+    fn load_log() -> Vec<Session> {
+        let path = match sessions_path() {
+            .Some(p) => p,
+            .None => return Vec.new(),
+        }
+        try {
+            let text = std.sys.Fs.read_text(path)?
+            let doc: LogDoc = std.json.decode<LogDoc>(text)?
+            doc.sessions
+        } catch {
+            std.sys.IoError { .. } => Vec.new(),
+            std.Malformed { .. } => Vec.new(),
+            std.json.Bad { .. } => Vec.new(),
+        }
+    }
+
+    fn save_log(sessions: Vec<Session>) {
+        let dir = match data_dir() {
+            .Some(d) => d,
+            .None => return,
+        }
+        let _ = try {
+            std.sys.Fs.make_dir_all(dir)?
+            let doc = LogDoc { version: 1u32, sessions: sessions.clone() }
+            let text = std.json.encode(doc)
+            let path = std.path.join(dir, SESSIONS_FILE)
+            std.sys.write_text(path, text)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+    }
+
+    fn alert(completed: Phase, next: Phase) {
+        if !(std.os.target() is .MacOs) {
+            return
+        }
+        let title: str = match completed {
+            .Focus => "Focus complete",
+            .ShortBreak => "Short break complete",
+            .LongBreak => "Long break complete",
+        }
+        let body: str = match completed {
+            .Focus => match next {
+                .ShortBreak => "Time for a short break.",
+                .LongBreak => "Time for a long break.",
+                .Focus => "Ready for the next round.",
+            }
+            .ShortBreak => "Ready to focus?",
+            .LongBreak => "Ready to focus?",
+        }
+        // Background both commands so the UI thread never waits on audio or notification
+        // delivery; redirection hides all output and missing binaries fall back to `beep`.
+        let script = "(/usr/bin/afplay /System/Library/Sounds/Tink.aiff >/dev/null 2>&1 || /usr/bin/osascript -e 'beep' >/dev/null 2>&1) & /usr/bin/osascript -e 'display notification \"${body}\" with title \"${title}\" subtitle \"POMO\"' >/dev/null 2>&1 &"
+        let cmd = std.sys.command("/bin/sh")
+        std.sys.arg(mut cmd, "-c")
+        std.sys.arg(mut cmd, script)
+        cmd.stdout = std.sys.Stream.Null
+        cmd.stderr = std.sys.Stream.Null
+        let _ = try {
+            std.sys.Process.run(cmd)?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+            std.sys.Nonzero { .. } => false,
+        }
+    }
+}

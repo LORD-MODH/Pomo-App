@@ -1,0 +1,31 @@
+/// Deterministic tests for the persisted session-log envelope in `effects.blood`.
+namespace pomo_app
+
+test "log file envelope round-trips sessions through JSON" {
+    let s = init()
+    record_focus(mut s, 100i64, 565u32, 25u32)
+    record_focus(mut s, 100i64, 610u32, 25u32)
+    let doc = LogDoc { version: 1u32, sessions: s.sessions.clone() }
+    let text = std.json.encode(doc)
+    let back: LogDoc = std.json.decode<LogDoc>(text) ?? LogDoc {}
+    assert back.version == 1u32
+    assert back.sessions.len() == 2u64
+    assert back.sessions[0u64] == s.sessions[0u64]
+    assert back.sessions[1u64] == s.sessions[1u64]
+
+    // The on-disk shape stays stable: numeric day/minute/minutes with a phase tag string.
+    let decoded: LogDoc = std.json.decode<LogDoc>(
+        "{\"version\":1,\"sessions\":[{\"day\":100,\"minute\":565,\"minutes\":25,\"phase\":\"Focus\"}]}"
+    ) ?? LogDoc {}
+    assert decoded.sessions.len() == 1u64
+    assert decoded.sessions[0u64] == Session { day: 100i64, minute: 565u32, minutes: 25u32, phase: .Focus }
+
+    // Corrupt JSON is a recoverable decode failure, never a crash.
+    let bad = try {
+        let _ = std.json.decode<LogDoc>("not json")?
+        false
+    } catch {
+        std.json.Bad { .. } => true
+    }
+    assert bad
+}

@@ -1,0 +1,598 @@
+/// Pure Pomodoro state machine: phases, durations, views, session log, alerts, and transitions.
+/// No UI, clock, filesystem, process, or I/O types appear in this file; every transition is
+/// deterministic.
+namespace pomo_app
+
+/// Default duration of a focus round, in seconds (25:00, also restored by RESET DEFAULTS).
+pub const FOCUS_DEFAULT_SECONDS: u32 = 1500u32
+/// Default duration of a short break, in seconds (05:00).
+pub const SHORT_BREAK_DEFAULT_SECONDS: u32 = 300u32
+/// Default duration of a long break, in seconds (15:00).
+pub const LONG_BREAK_DEFAULT_SECONDS: u32 = 900u32
+/// Short aliases for the default durations.
+pub const FOCUS_SECONDS: u32 = FOCUS_DEFAULT_SECONDS
+pub const SHORT_BREAK_SECONDS: u32 = SHORT_BREAK_DEFAULT_SECONDS
+pub const LONG_BREAK_SECONDS: u32 = LONG_BREAK_DEFAULT_SECONDS
+/// Duration bounds, in total seconds: 00:10 minimum for every phase; 120:00 for Focus and
+/// 60:00 for both breaks.
+pub const MIN_DURATION_SECONDS: u32 = 10u32
+pub const FOCUS_MIN_SECONDS: u32 = MIN_DURATION_SECONDS
+pub const FOCUS_MAX_SECONDS: u32 = 7200u32
+pub const BREAK_MIN_SECONDS: u32 = MIN_DURATION_SECONDS
+pub const BREAK_MAX_SECONDS: u32 = 3600u32
+/// A long break follows every fourth completed focus round.
+pub const ROUNDS_PER_CYCLE: u32 = 4u32
+
+/// The three timer phases.
+@derive(Eq, Show, Copy, std.Json)
+pub enum Phase {
+    Focus
+    ShortBreak
+    LongBreak
+}
+
+/// Top-level screen selected by the TIMER | STATS switcher.
+@derive(Eq, Show, Copy)
+pub enum View {
+    Timer
+    Stats
+}
+
+/// One completed focus session in the local-time session log.
+@derive(Eq, Show, Copy, std.Json)
+pub struct Session {
+    /// Local calendar day number (days since 1970-01-01, from `std.time.days_from_civil`).
+    pub day: i64 = 0i64
+    /// Local minute of day, `0..1440`.
+    pub minute: u32 = 0u32
+    /// Duration of the completed focus session, in whole minutes.
+    pub minutes: u32 = 0u32
+    /// Phase type that completed (currently always Focus; kept explicit in the log format).
+    pub phase: Phase = Phase.Focus
+}
+
+/// Everything that can happen to the app state.
+@derive(Eq, Show)
+pub enum Msg {
+    /// Start or pause the current phase (Start/Pause button, Space).
+    Toggle
+    /// Restore the current phase's full configured duration and pause (Reset button, R).
+    Reset
+    /// Advance to the next phase immediately (Skip Phase button, S).
+    Skip
+    /// Jump directly to a phase from its tab (paused, full configured duration).
+    Select(Phase)
+    /// One scheduled second elapsed; `token` must match the active run.
+    Tick(u64)
+    /// Change a phase's configured duration by `delta` minutes (clamped to bounds).
+    Adjust(Phase, i32)
+    /// Edit a phase's `MM:SS` draft text without committing it yet.
+    DurationInput(Phase, str)
+    /// Apply the phase's `MM:SS` draft (Enter or blur), or revert it if invalid.
+    CommitDuration(Phase)
+    /// Restore Focus / Short Break / Long Break durations to 25:00 / 05:00 / 15:00.
+    ResetDurations
+    /// Select the Timer or Stats top-level view.
+    SetView(View)
+    /// Toggle between Timer and Stats (H or Tab).
+    ToggleView
+    /// Arm or confirm the two-click CLEAR LOG action.
+    ClearLog
+    /// Clear the completion flash if its token still matches the latest completion.
+    ClearFlash(u64)
+}
+
+/// Complete app state: timer, configured durations, view, completion flash, and session log.
+@derive(Eq, Show)
+pub struct State {
+    /// Active phase.
+    pub phase: Phase = Phase.Focus
+    /// Seconds left in the active phase (never zero at rest: 00:00 advances immediately).
+    pub remaining: u32 = FOCUS_SECONDS
+    /// Whether seconds are currently ticking down.
+    pub running: bool = false
+    /// Current round in the four-round cycle, 1..=4.
+    pub round: u32 = 1u32
+    /// Monotonic token for the active run; stale `.Tick` messages are ignored.
+    pub run_id: u64 = 0u64
+    /// Configured Focus duration, in total seconds (default 25:00).
+    pub focus_seconds: u32 = FOCUS_DEFAULT_SECONDS
+    /// Configured Short Break duration, in total seconds (default 05:00).
+    pub short_seconds: u32 = SHORT_BREAK_DEFAULT_SECONDS
+    /// Configured Long Break duration, in total seconds (default 15:00).
+    pub long_seconds: u32 = LONG_BREAK_DEFAULT_SECONDS
+    /// In-progress `MM:SS` text for the Focus card field, or `.None` to show the committed value.
+    pub focus_draft: Option<str> = .None
+    /// In-progress `MM:SS` text for the Short Break card field, or `.None`.
+    pub short_draft: Option<str> = .None
+    /// In-progress `MM:SS` text for the Long Break card field, or `.None`.
+    pub long_draft: Option<str> = .None
+    /// Active top-level view.
+    pub view: View = View.Timer
+    /// Whether CLEAR LOG is waiting for its second confirming click.
+    pub clear_armed: bool = false
+    /// Phase accent to flash on the timer panel after a completion, if any.
+    pub flash_phase: Option<Phase> = .None
+    /// Incremented on every completion so stale ClearFlash timers cannot cancel a newer flash.
+    pub flash_seq: u64 = 0u64
+    /// Local "today" day number used by Stats totals and streak/tag formatting.
+    pub today_day: i64 = 0i64
+    /// Completed Focus sessions in chronological completion order.
+    pub sessions: Vec<Session> = Vec.new()
+}
+
+/// Default duration of `phase` in total seconds.
+pub fn Phase.default_seconds(p: Phase) -> u32 {
+    match p {
+        .Focus => FOCUS_DEFAULT_SECONDS
+        .ShortBreak => SHORT_BREAK_DEFAULT_SECONDS
+        .LongBreak => LONG_BREAK_DEFAULT_SECONDS
+    }
+}
+
+/// Minimum duration of `phase`, in total seconds (00:10).
+pub fn Phase.min_seconds(p: Phase) -> u32 {
+    match p {
+        .Focus => FOCUS_MIN_SECONDS
+        .ShortBreak => BREAK_MIN_SECONDS
+        .LongBreak => BREAK_MIN_SECONDS
+    }
+}
+
+/// Maximum duration of `phase`, in total seconds (Focus 120:00, breaks 60:00).
+pub fn Phase.max_seconds(p: Phase) -> u32 {
+    match p {
+        .Focus => FOCUS_MAX_SECONDS
+        .ShortBreak => BREAK_MAX_SECONDS
+        .LongBreak => BREAK_MAX_SECONDS
+    }
+}
+
+/// Configured duration of `phase` in total seconds.
+pub fn State.seconds_of(s: State, p: Phase) -> u32 {
+    match p {
+        .Focus => s.focus_seconds
+        .ShortBreak => s.short_seconds
+        .LongBreak => s.long_seconds
+    }
+}
+
+/// Configured duration of `phase` in total seconds.
+pub fn State.phase_seconds(s: State, p: Phase) -> u32 {
+    s.seconds_of(p)
+}
+
+/// In-progress draft text for `phase`, if any.
+pub fn State.draft_of(s: State, p: Phase) -> Option<str> {
+    match p {
+        .Focus => s.focus_draft.clone(),
+        .ShortBreak => s.short_draft.clone(),
+        .LongBreak => s.long_draft.clone(),
+    }
+}
+
+/// Text shown in `phase`'s editable MM:SS field: its live draft or its committed time.
+pub fn State.duration_text(s: State, p: Phase) -> str {
+    let committed = format_time(s.seconds_of(p))
+    match s.draft_of(p) {
+        .Some(text) => text,
+        .None => committed,
+    }
+}
+
+/// Parse strict `MM:SS` text into total seconds (minutes 1-3 digits, seconds exactly 2 digits
+/// in 00..59). Leading/trailing whitespace is ignored; anything else invalid returns `.None`.
+pub fn parse_mmss(raw: str) -> Option<u32> {
+    let text = raw.trim()
+    let colon = text.find(":") ?? return .None
+    let mins_text: str = text[0u64..colon].clone()
+    let secs_text: str = text[colon + 1u64..text.len()].clone()
+    if mins_text.len() == 0u64 || mins_text.len() > 3u64 || secs_text.len() != 2u64 {
+        return .None
+    }
+    let mins = parse_digits(mins_text) ?? return .None
+    let secs = parse_digits(secs_text) ?? return .None
+    if secs >= 60u32 {
+        return .None
+    }
+    .Some(mins * 60u32 + secs)
+}
+
+fn parse_digits(text: str) -> Option<u32> {
+    let value = 0u32
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return .None
+        }
+        value = value * 10u32 + (b - 48u8).to_u32()
+    }
+    .Some(value)
+}
+
+/// Clamp `seconds` to `phase`'s permitted range (00:10..120:00 Focus, 00:10..60:00 breaks).
+pub fn clamp_seconds(p: Phase, seconds: u32) -> u32 {
+    let lo = p.min_seconds()
+    let hi = p.max_seconds()
+    if seconds < lo { lo } else if seconds > hi { hi } else { seconds }
+}
+
+/// Validate and clamp an editable `MM:SS` field value for `phase`; `.None` means leave the
+/// previous valid duration untouched and revert the field.
+pub fn parse_duration(p: Phase, raw: str) -> Option<u32> {
+    let seconds = parse_mmss(raw) ?? return .None
+    .Some(clamp_seconds(p, seconds))
+}
+
+/// Whole-minute value displayed by the `[N MIN]` stepper label; rounds partial minutes up so
+/// any positive sub-minute duration still reads as at least 1 MIN.
+pub fn stepper_minutes(seconds: u32) -> u32 {
+    if seconds == 0u32 { 0u32 } else { (seconds + 59u32) / 60u32 }
+}
+
+/// Whole-minute count recorded for a completed Focus session; partial minutes round up.
+pub fn session_minutes(seconds: u32) -> u32 {
+    if seconds == 0u32 { 0u32 } else { (seconds + 59u32) / 60u32 }
+}
+
+/// Fresh timer: paused at the start of Focus, round 1 of 4, defaults 25:00 / 05:00 / 15:00,
+/// empty log.
+pub fn init() -> State {
+    State {}
+}
+
+/// Clone-and-transition helper for callers/tests that prefer to keep the old state value.
+pub fn apply(s: State, msg: Msg) -> State {
+    let next = s.clone()
+    update(move next, msg)
+}
+
+/// Apply one message and return the next state. Pure: no clock, no UI, no I/O, no side effects.
+pub fn update(move s: State, msg: Msg) -> State {
+    match msg {
+        .Toggle => {
+            if s.running {
+                State { running: false, flash_phase: .None, clear_armed: false, ..s }
+            } else {
+                let next_run = s.run_id + 1u64
+                State { running: true, run_id: next_run, flash_phase: .None, clear_armed: false, ..s }
+            }
+        }
+        .Reset => {
+            let rem = s.phase_seconds(s.phase)
+            State { remaining: rem, running: false, flash_phase: .None, clear_armed: false, ..s }
+        }
+        .Skip => {
+            let next = advance(s)
+            State { flash_phase: .None, clear_armed: false, ..next }
+        }
+        .Select(p) => select(s, p),
+        .Tick(token) => {
+            if !s.running || token != s.run_id {
+                return s
+            }
+            if s.remaining > 1u32 {
+                State { remaining: s.remaining - 1u32, ..s }
+            } else {
+                // 00:00 reached: auto-transition to the next phase, paused and ready, and flash
+                // the panel in the next phase's accent.
+                let next = advance(s)
+                let seq = next.flash_seq + 1u64
+                let next_phase = next.phase
+                State { flash_phase: .Some(next_phase), flash_seq: seq, ..next }
+            }
+        }
+        .Adjust(phase, delta) => adjust(s, phase, delta),
+        .DurationInput(phase, text) => edit_duration(s, phase, text.clone()),
+        .CommitDuration(phase) => commit_duration(s, phase),
+        .ResetDurations => reset_durations(s),
+        .SetView(v) => {
+            let committed = commit_all_durations(s)
+            State { view: v, clear_armed: false, flash_phase: .None, ..committed }
+        }
+        .ToggleView => {
+            let v = match s.view {
+                .Timer => View.Stats
+                .Stats => View.Timer
+            }
+            let committed = commit_all_durations(s)
+            State { view: v, clear_armed: false, flash_phase: .None, ..committed }
+        }
+        .ClearLog => {
+            if s.sessions.len() == 0u64 {
+                State { clear_armed: false, flash_phase: .None, ..s }
+            } else if s.clear_armed {
+                let empty: Vec<Session> = Vec.new()
+                State { sessions: empty, clear_armed: false, flash_phase: .None, ..s }
+            } else {
+                State { clear_armed: true, flash_phase: .None, ..s }
+            }
+        }
+        .ClearFlash(token) => {
+            if token == s.flash_seq {
+                State { flash_phase: .None, ..s }
+            } else {
+                s
+            }
+        }
+    }
+}
+
+/// Adjust one phase's duration by `delta` minutes (60 seconds), clamping the total seconds to
+/// bounds. The active phase's remaining time jumps to the new full duration only when the timer
+/// is paused; inactive phases and a running timer keep their remaining seconds unchanged.
+fn adjust(move s: State, phase: Phase, delta: i32) -> State {
+    let cur = s.seconds_of(phase).to_i32()
+    let step = delta * 60i32
+    let lo = phase.min_seconds().to_i32()
+    let hi = phase.max_seconds().to_i32()
+    let raw = cur + step
+    let clamped = if raw < lo { lo } else if raw > hi { hi } else { raw }
+    let ns = clamped.to_u32()
+    let active_paused = (phase == s.phase) && !s.running
+    let new_rem = if active_paused { ns } else { s.remaining }
+    match phase {
+        .Focus => State { focus_seconds: ns, focus_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+        .ShortBreak => State { short_seconds: ns, short_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+        .LongBreak => State { long_seconds: ns, long_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+    }
+}
+
+/// Store live `MM:SS` draft text without changing the committed duration or countdown.
+fn edit_duration(move s: State, phase: Phase, move text: str) -> State {
+    match phase {
+        .Focus => State { focus_draft: .Some(move text), flash_phase: .None, clear_armed: false, ..s },
+        .ShortBreak => State { short_draft: .Some(move text), flash_phase: .None, clear_armed: false, ..s },
+        .LongBreak => State { long_draft: .Some(move text), flash_phase: .None, clear_armed: false, ..s },
+    }
+}
+
+/// Commit one phase's draft: parse/clamp valid text and update its duration, or clear an invalid
+/// draft so the UI reverts to the previous valid MM:SS value. Active paused timers update
+/// `remaining` immediately; running timers keep counting from their current seconds.
+fn commit_duration(move s: State, phase: Phase) -> State {
+    let draft = s.draft_of(phase)
+    let text = match draft {
+        .Some(t) => t,
+        .None => return s,
+    }
+    let parsed = parse_duration(phase, text)
+    let next_seconds = match parsed {
+        .Some(v) => v,
+        .None => return clear_draft(s, phase),
+    }
+    let active_paused = (phase == s.phase) && !s.running
+    let new_rem = if active_paused { next_seconds } else { s.remaining }
+    match phase {
+        .Focus => State { focus_seconds: next_seconds, focus_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+        .ShortBreak => State { short_seconds: next_seconds, short_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+        .LongBreak => State { long_seconds: next_seconds, long_draft: .None, remaining: new_rem, flash_phase: .None, clear_armed: false, ..s },
+    }
+}
+
+fn clear_draft(move s: State, phase: Phase) -> State {
+    match phase {
+        .Focus => State { focus_draft: .None, ..s },
+        .ShortBreak => State { short_draft: .None, ..s },
+        .LongBreak => State { long_draft: .None, ..s },
+    }
+}
+
+/// Commit any live draft fields (used when leaving the timer view).
+fn commit_all_durations(move s: State) -> State {
+    let a = commit_duration(s, .Focus)
+    let b = commit_duration(a, .ShortBreak)
+    commit_duration(b, .LongBreak)
+}
+
+/// Restore default durations 25:00 / 05:00 / 15:00 and clear all drafts; update the countdown
+/// only when paused.
+fn reset_durations(move s: State) -> State {
+    let active_default = s.phase.default_seconds()
+    let new_rem = if !s.running { active_default } else { s.remaining }
+    State {
+        focus_seconds: FOCUS_DEFAULT_SECONDS
+        short_seconds: SHORT_BREAK_DEFAULT_SECONDS
+        long_seconds: LONG_BREAK_DEFAULT_SECONDS
+        focus_draft: .None
+        short_draft: .None
+        long_draft: .None
+        remaining: new_rem
+        flash_phase: .None
+        clear_armed: false
+        ..s
+    }
+}
+
+/// Move to the next phase in the Pomodoro cycle and pause at its configured full duration.
+/// Skipping uses the same cycle as a completed phase, so round progress stays consistent.
+fn advance(move s: State) -> State {
+    match s.phase {
+        .Focus => {
+            if s.round >= ROUNDS_PER_CYCLE {
+                let rem = s.long_seconds
+                State { phase: .LongBreak, remaining: rem, running: false, ..s }
+            } else {
+                let rem = s.short_seconds
+                State { phase: .ShortBreak, remaining: rem, running: false, ..s }
+            }
+        }
+        .ShortBreak => {
+            let next_round = if s.round < ROUNDS_PER_CYCLE { s.round + 1u32 } else { ROUNDS_PER_CYCLE }
+            let rem = s.focus_seconds
+            State { phase: .Focus, remaining: rem, running: false, round: next_round, ..s }
+        }
+        .LongBreak => {
+            let rem = s.focus_seconds
+            State { phase: .Focus, remaining: rem, running: false, round: 1u32, ..s }
+        }
+    }
+}
+
+/// Jump to `p` paused at its configured full duration.
+fn select(move s: State, p: Phase) -> State {
+    let leaving_long = (s.phase is .LongBreak) && !(p is .LongBreak)
+    let round = if p is .LongBreak {
+        ROUNDS_PER_CYCLE
+    } else if leaving_long {
+        1u32
+    } else {
+        s.round
+    }
+    let rem = s.phase_seconds(p)
+    State { phase: p, remaining: rem, running: false, round, flash_phase: .None, clear_armed: false, ..s }
+}
+
+/// Append one completed Focus session to the pure log.
+pub fn record_focus(mut s: State, day: i64, minute: u32, minutes: u32) {
+    s.sessions.push(Session { day, minute, minutes, phase: .Focus })
+}
+
+/// Number of completed Focus sessions on `day`.
+pub fn focus_sessions_on(sessions: Vec<Session>, day: i64) -> u32 {
+    let n = 0u32
+    for i in 0..sessions.len() {
+        let sess = sessions[i]
+        if sess.phase == Phase.Focus && sess.day == day {
+            n = n + 1u32
+        }
+    }
+    n
+}
+
+/// Total completed Focus minutes on `day`.
+pub fn focus_minutes_on(sessions: Vec<Session>, day: i64) -> u32 {
+    let n = 0u32
+    for i in 0..sessions.len() {
+        let sess = sessions[i]
+        if sess.phase == Phase.Focus && sess.day == day {
+            n = n + sess.minutes
+        }
+    }
+    n
+}
+
+/// Whether at least one completed Focus session exists on `day`.
+pub fn has_focus_on(sessions: Vec<Session>, day: i64) -> bool {
+    for i in 0..sessions.len() {
+        let sess = sessions[i]
+        if sess.phase == Phase.Focus && sess.day == day {
+            return true
+        }
+    }
+    false
+}
+
+/// Current consecutive-day streak: counts back from today when today has a completed Focus
+/// session, otherwise from yesterday (a streak is not broken until the day ends).
+pub fn current_streak(sessions: Vec<Session>, today: i64) -> u32 {
+    let cursor = if has_focus_on(sessions, today) { today } else { today - 1i64 }
+    let streak = 0u32
+    loop {
+        if !has_focus_on(sessions, cursor) {
+            break
+        }
+        streak = streak + 1u32
+        cursor = cursor - 1i64
+    }
+    streak
+}
+
+/// Completed Focus sessions today.
+pub fn State.sessions_today(s: State) -> u32 {
+    focus_sessions_on(s.sessions, s.today_day)
+}
+
+/// Focused minutes today.
+pub fn State.focus_minutes_today(s: State) -> u32 {
+    focus_minutes_on(s.sessions, s.today_day)
+}
+
+/// Current streak in days.
+pub fn State.streak(s: State) -> u32 {
+    current_streak(s.sessions, s.today_day)
+}
+
+/// Whether today already has at least one completed Focus session.
+pub fn State.active_today(s: State) -> bool {
+    has_focus_on(s.sessions, s.today_day)
+}
+
+fn pad2(n: u32) -> str {
+    if n < 10u32 { "0${n}" } else { "${n}" }
+}
+
+/// Format a minute count as `1h 40m`, `2h`, or `25m`.
+pub fn format_duration(total_minutes: u32) -> str {
+    if total_minutes < 60u32 {
+        return "${total_minutes}m"
+    }
+    let h = total_minutes / 60u32
+    let m = total_minutes % 60u32
+    if m == 0u32 { "${h}h" } else { "${h}h ${m}m" }
+}
+
+/// Format a local minute of day as zero-padded 24-hour `HH:MM`.
+pub fn format_clock(minute_of_day: u32) -> str {
+    let m = minute_of_day % 1440u32
+    "${pad2(m / 60u32)}:${pad2(m % 60u32)}"
+}
+
+/// Proleptic Gregorian `(year, month 1..12, day 1..31)` for days since 1970-01-01.
+/// Pure integer arithmetic (Howard Hinnant's civil-from-days), valid for the whole `i64` range.
+fn civil_from_days(z0: i64) -> (i64, u32, u32) {
+    let z = z0 + 719468i64
+    let era = (if z >= 0i64 { z } else { z - 146096i64 }) / 146097i64
+    let doe = z - era * 146097i64
+    let yoe = (doe - doe / 1460i64 + doe / 36524i64 - doe / 146096i64) / 365i64
+    let y = yoe + era * 400i64
+    let doy = doe - (365i64 * yoe + yoe / 4i64 - yoe / 100i64)
+    let mp = (5i64 * doy + 2i64) / 153i64
+    let d = doy - (153i64 * mp + 2i64) / 5i64 + 1i64
+    let m = if mp < 10i64 { mp + 3i64 } else { mp - 9i64 }
+    let year = if m <= 2i64 { y + 1i64 } else { y }
+    (year, m.to_u32(), d.to_u32())
+}
+
+fn month_short(m: u32) -> str {
+    match m {
+        1u32 => "JAN"
+        2u32 => "FEB"
+        3u32 => "MAR"
+        4u32 => "APR"
+        5u32 => "MAY"
+        6u32 => "JUN"
+        7u32 => "JUL"
+        8u32 => "AUG"
+        9u32 => "SEP"
+        10u32 => "OCT"
+        11u32 => "NOV"
+        _ => "DEC"
+    }
+}
+
+/// Format a session's date tag: `TODAY` or `MMM DD`.
+pub fn format_day_tag(day: i64, today: i64) -> str {
+    if day == today {
+        return "TODAY"
+    }
+    let (_, month, dd) = civil_from_days(day)
+    "${month_short(month)} ${pad2(dd)}"
+}
+
+/// Format seconds as zero-padded `MM:SS`.
+pub fn format_time(total: u32) -> str {
+    let mins = total / 60u32
+    let secs = total % 60u32
+    let mm = if mins < 10u32 { "0${mins}" } else { "${mins}" }
+    let ss = if secs < 10u32 { "0${secs}" } else { "${secs}" }
+    "${mm}:${ss}"
+}
+
+/// Fraction of the active phase still remaining, in `0.0..=1.0` (1.0 = full bar).
+pub fn progress(s: State) -> f32 {
+    let total = s.phase_seconds(s.phase).to_f32()
+    if total <= 0.0 { return 0.0 }
+    let p = s.remaining.to_f32() / total
+    if p < 0.0 { 0.0 } else if p > 1.0 { 1.0 } else { p }
+}

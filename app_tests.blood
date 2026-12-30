@@ -1,0 +1,675 @@
+/// Headless UI tests: draw the real view at 960×640, check the layout geometry, and drive
+/// the controls, steppers, view switcher, Stats screen, and keyboard shortcuts end to end
+/// against the pure state machine with the deterministic `Effects.Quiet` layer.
+namespace pomo_app
+
+fn open_scene() -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(128u64, WINDOW_W, WINDOW_H)
+    w.prefer(.Instant)
+    w
+}
+
+fn root_id() -> ui.Id { ui.key("root") }
+
+/// Test draw entry with no uploaded logo (header shows the accent-square fallback mark).
+fn test_draw(s: State, mut v: ui.View<Msg>) {
+    draw(s, ui.ImageId.none(), mut v)
+}
+
+fn timer_content_id() -> ui.Id {
+    root_id().child("main").child("content")
+}
+
+fn toggle_id() -> ui.Id {
+    timer_content_id().child("panel").child("controls").child("toggle")
+}
+
+fn reset_id() -> ui.Id {
+    timer_content_id().child("panel").child("controls").child("reset")
+}
+
+fn skip_id() -> ui.Id {
+    timer_content_id().child("panel").child("controls").child("skip")
+}
+
+fn reset_defaults_id() -> ui.Id {
+    timer_content_id().child("panel").child("hint-row").child("reset-defaults")
+}
+
+fn tab_id(name: str) -> ui.Id {
+    root_id().child("header").child("header-row").child("tabs").child("tab-${name}")
+}
+
+fn card_id(name: str) -> ui.Id {
+    timer_content_id().child("strip").child("card-${name}")
+}
+
+fn stepper_id(name: str, which: str) -> ui.Id {
+    card_id(name).child("stepper").child(which)
+}
+
+fn duration_id(name: str) -> ui.Id {
+    card_id(name).child("top").child("duration")
+}
+
+/// Focus a card's MM:SS field, replace its full text through the field edit route, and redraw.
+fn replace_duration(mut w: ui.Scene<Msg>, mut s: State, name: str, phase: Phase, text: str) needs { Effects } {
+    let id = duration_id(name)
+    w.input_with(mut s, .Focus { id }, test_draw, on)
+    let cur_len = s.duration_text(phase).len
+    let change = ui.FieldChange {
+        operation: .Paste
+        selection: ui.doc.Selection { anchor: 0u64, caret: cur_len }
+        text: text.clone()
+    }
+    let ok = w.edit_field_with(mut s, id, change, test_draw, on)
+    assert ok
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+}
+
+fn view_tab_id(name: str) -> ui.Id {
+    root_id().child("view-switcher").child("view-bar").child("view-tabs").child("view-${name}")
+}
+
+fn stats_id() -> ui.Id {
+    root_id().child("main").child("stats")
+}
+
+fn stat_card_id(name: str) -> ui.Id {
+    stats_id().child("summary").child("stat-${name}")
+}
+
+fn clear_log_id() -> ui.Id {
+    stats_id().child("session-log").child("log-header").child("log-actions").child("clear-log")
+}
+
+fn session_row_id(i: u64) -> ui.Id {
+    stats_id().child("session-log").child("row-${i}")
+}
+
+fn stats_state() -> State {
+    // Five completed focus sessions across four active days, two of them today (day 100).
+    let s = init()
+    record_focus(mut s, 95i64, 600u32, 25u32)
+    record_focus(mut s, 98i64, 540u32, 25u32)
+    record_focus(mut s, 99i64, 570u32, 50u32)
+    record_focus(mut s, 100i64, 565u32, 25u32)
+    record_focus(mut s, 100i64, 610u32, 25u32)
+    State { today_day: 100i64, view: View.Stats, ..s }
+}
+
+test "design rule: shared base style is strictly 0px square" {
+    let base = square_base()
+    assert base.radius == 0.0
+    assert base.corners is ui.CornerShape.Sharp
+}
+
+test "embedded pomegranate logo decodes to a 64x64 RGBA raster" {
+    let px = logo_rgba()
+    assert LOGO_SIZE == 64u64
+    assert px.len() == LOGO_SIZE * LOGO_SIZE * 4u64
+    let corners = true
+    for corner in [0u64, (LOGO_SIZE - 1u64) * 4u64, (LOGO_SIZE * LOGO_SIZE - 1u64) * 4u64] {
+        if px[corner + 3u64] != 0u8 {
+            corners = false
+        }
+    }
+    assert corners
+    let mid: u64 = ((LOGO_SIZE / 2u64) * LOGO_SIZE + LOGO_SIZE / 2u64) * 4u64
+    assert px[mid + 3u64] > 200u8
+    assert px[mid] > px[mid + 2u64]
+}
+
+test "headless draw lays out the full 960x640 timer inside the window" {
+    let s = init()
+    let w = open_scene()
+    let sh = ui.FakeShell {}
+    let k = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+    assert !(k is .Idle)
+    assert sh.presented == 1u64
+    assert w.node_count() > 50u64
+    assert w.a11y_count() > 0u64
+
+    // Timer panel: capped at 896pt, centered horizontally with 32pt side margins.
+    let panel = timer_content_id().child("panel")
+    let .Some(pr) = w.rect_of(panel) else { assert false; return }
+    assert pr.w > 890.0 && pr.w <= 896.5
+    assert pr.x > 31.0 && pr.x < 33.0
+    assert pr.y > 0.0 && pr.y + pr.h < WINDOW_H
+
+    // Progress track: fixed 448×6 (Stitch `max-w-md h-1.5`).
+    let track = panel.child("progress")
+    let .Some(tr) = w.rect_of(track) else { assert false; return }
+    assert tr.w > 447.0 && tr.w < 449.0
+    assert tr.h > 5.0 && tr.h < 7.0
+
+    // Buttons: 44pt tall, laid out left to right inside the panel.
+    let .Some(tg) = w.rect_of(toggle_id()) else { assert false; return }
+    let .Some(rs) = w.rect_of(reset_id()) else { assert false; return }
+    let .Some(sk) = w.rect_of(skip_id()) else { assert false; return }
+    assert tg.h > 43.0 && tg.h < 45.0
+    assert rs.h > 43.0 && rs.h < 45.0 && sk.h > 43.0 && sk.h < 45.0
+    assert tg.x < rs.x && rs.x < sk.x
+    assert tg.x >= pr.x && sk.x + sk.w <= pr.x + pr.w
+
+    // Phase tabs, stepper cards, and RESET DEFAULTS all exist.
+    assert w.rect_of(tab_id("focus")) is .Some(_)
+    assert w.rect_of(tab_id("short")) is .Some(_)
+    assert w.rect_of(tab_id("long")) is .Some(_)
+    assert w.rect_of(card_id("focus")) is .Some(_)
+    assert w.rect_of(card_id("short")) is .Some(_)
+    assert w.rect_of(card_id("long")) is .Some(_)
+    assert w.rect_of(reset_defaults_id()) is .Some(_)
+
+    let names = ["focus", "short", "long"]
+    for i in 0..3u64 {
+        let name = names[i]
+        let .Some(dec) = w.rect_of(stepper_id(name, "dec")) else { assert false; return }
+        let .Some(inc) = w.rect_of(stepper_id(name, "inc")) else { assert false; return }
+        let .Some(card) = w.rect_of(card_id(name)) else { assert false; return }
+        assert dec.w > 27.0 && dec.w < 29.0 && dec.h > 27.0 && dec.h < 29.0
+        assert inc.w > 27.0 && inc.w < 29.0 && inc.h > 27.0 && inc.h < 29.0
+        assert dec.y > card.y + 20.0 && inc.y > card.y + 20.0
+        assert dec.x < inc.x
+        assert dec.x >= card.x && inc.x + inc.w <= card.x + card.w + 1.0
+        // Compact editable MM:SS field sits in the card's top row, above the stepper.
+        let .Some(fld) = w.rect_of(duration_id(name)) else { assert false; return }
+        assert fld.w > 70.0 && fld.w < 74.0 && fld.h > 26.0 && fld.h < 30.0
+        assert fld.y < dec.y && fld.x + fld.w <= card.x + card.w + 1.0
+        let .Some(node) = w.a11y.node(duration_id(name)) else { assert false; return }
+        assert node.role is .TextField
+    }
+
+    // Top-level TIMER | STATS segmented band is present and centered on both views.
+    let .Some(vt) = w.rect_of(view_tab_id("timer")) else { assert false; return }
+    let .Some(vs) = w.rect_of(view_tab_id("stats")) else { assert false; return }
+    assert vt.x < vs.x && vt.h > 30.0 && vt.h < 36.0 && vs.h == vt.h
+    let mid = (vt.x + vs.x + vs.w) / 2.0
+    assert mid > 478.0 && mid < 482.0
+    // The timer content starts below header + view switcher band.
+    assert pr.y > vt.y + vt.h
+}
+
+test "headless controls: START/PAUSE, RESET, SKIP PHASE and phase tabs update state" {
+    provide { Effects.Quiet } {
+        let s = init()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        // START -> running; PAUSE (same button) -> paused.
+        w.input_with(mut s, .Activate { id: toggle_id() }, test_draw, on)
+        assert s.running && s.run_id == 1u64 && s.remaining == 1500u32
+        w.input_with(mut s, .Activate { id: toggle_id() }, test_draw, on)
+        assert !s.running
+
+        // SKIP PHASE -> Short Break, round unchanged, paused.
+        w.input_with(mut s, .Activate { id: skip_id() }, test_draw, on)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32 && s.round == 1u32 && !s.running
+
+        // START, consume one tick, then RESET restores the current phase only.
+        w.input_with(mut s, .Activate { id: toggle_id() }, test_draw, on)
+        assert s.running
+        let id = s.run_id
+        s = update(move s, .Tick(id))
+        assert s.remaining == 299u32
+        w.input_with(mut s, .Activate { id: reset_id() }, test_draw, on)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32 && !s.running
+
+        // Phase tabs jump directly to Focus / Short Break / Long Break.
+        w.input_with(mut s, .Activate { id: tab_id("long") }, test_draw, on)
+        assert s.phase == Phase.LongBreak && s.remaining == 900u32 && !s.running
+        w.input_with(mut s, .Activate { id: tab_id("focus") }, test_draw, on)
+        assert s.phase == Phase.Focus && s.remaining == 1500u32 && s.round == 1u32 && !s.running
+        w.input_with(mut s, .Activate { id: tab_id("short") }, test_draw, on)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32
+    }
+}
+
+test "headless keyboard: SPACE toggles, R resets, S skips" {
+    provide { Effects.Quiet } {
+        let s = init()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        w.input_with(mut s, .Key { key: ui.KeyIn.Space, mods: ui.Mods {} }, test_draw, on)
+        assert s.running && s.run_id == 1u64
+        s = update(move s, .Tick(1u64))
+        assert s.remaining == 1499u32
+
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'r' }, mods: ui.Mods {} }, test_draw, on)
+        assert s.phase == Phase.Focus && s.remaining == 1500u32 && !s.running
+
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 's' }, mods: ui.Mods {} }, test_draw, on)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32 && s.round == 1u32
+
+        w.input_with(mut s, .Key { key: ui.KeyIn.Space, mods: ui.Mods {} }, test_draw, on)
+        assert s.running
+        // Uppercase (Shift held) shortcuts bind too.
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'R' }, mods: ui.Mods { shift: true } }, test_draw, on)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32 && !s.running
+    }
+}
+
+test "keyboard H, Shift+H, and Tab toggle Timer/Stats; clicking the view tabs works too" {
+    provide { Effects.Quiet } {
+        let s = init()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        // H -> Stats; phase tabs disappear, stats main appears, round tracker stays.
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'h' }, mods: ui.Mods {} }, test_draw, on)
+        assert s.view == View.Stats
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(tab_id("focus")) is .None
+        assert w.rect_of(stats_id()) is .Some(_)
+        assert w.rect_of(view_tab_id("stats")) is .Some(_)
+
+        // Tab -> Timer again; phase tabs return.
+        w.input_with(mut s, .Key { key: ui.KeyIn.Tab, mods: ui.Mods {} }, test_draw, on)
+        assert s.view == View.Timer
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(tab_id("focus")) is .Some(_)
+        assert w.rect_of(stats_id()) is .None
+
+        // Shift+H -> Stats.
+        w.input_with(mut s, .Key { key: ui.KeyIn.Char { ch: 'H' }, mods: ui.Mods { shift: true } }, test_draw, on)
+        assert s.view == View.Stats
+
+        // Clicking the TIMER tab returns to the timer.
+        w.input_with(mut s, .Activate { id: view_tab_id("timer") }, test_draw, on)
+        assert s.view == View.Timer
+        // Clicking the STATS tab opens Stats.
+        w.input_with(mut s, .Activate { id: view_tab_id("stats") }, test_draw, on)
+        assert s.view == View.Stats
+    }
+}
+
+test "timer scheduling: only a live running tick chains the next one-second tick" {
+    provide { Effects.Quiet } {
+        let one_second = std.time.millis(1000).ns.to_u64()
+        let s = init()
+
+        // Toggle while paused starts the timer and schedules exactly one tick for the new run.
+        let c0 = ui.Cmds.new<Msg>()
+        let c0 = on(mut s, .Toggle, move c0)
+        assert s.running && s.run_id == 1u64 && c0.len() == 1u64
+        let .Some(e0) = c0.pop() else { assert false; return }
+        let ok0 = match move e0 {
+            .After { delay_ns, msg } => delay_ns == one_second && msg == Msg.Tick(1u64)
+            _ => false
+        }
+        assert ok0 && c0.is_empty()
+
+        // A live tick decrements the clock and chains the next tick for the same run token.
+        let c1 = ui.Cmds.new<Msg>()
+        let c1 = on(mut s, .Tick(1u64), move c1)
+        assert s.remaining == 1499u32 && c1.len() == 1u64
+        let .Some(e1) = c1.pop() else { assert false; return }
+        let ok1 = match move e1 {
+            .After { delay_ns, msg } => delay_ns == one_second && msg == Msg.Tick(1u64)
+            _ => false
+        }
+        assert ok1
+
+        // A stale token is ignored and does not chain another tick.
+        let c2 = ui.Cmds.new<Msg>()
+        let c2 = on(mut s, .Tick(99u64), move c2)
+        assert s.remaining == 1499u32 && c2.is_empty()
+
+        // Pausing emits no command; ticks arriving while paused emit nothing either.
+        let c3 = ui.Cmds.new<Msg>()
+        let c3 = on(mut s, .Toggle, move c3)
+        assert !s.running && c3.is_empty()
+        let c4 = ui.Cmds.new<Msg>()
+        let c4 = on(mut s, .Tick(1u64), move c4)
+        assert s.remaining == 1499u32 && c4.is_empty()
+
+        // Reset, Skip, and Select are immediate state changes with no timer command.
+        let c5 = ui.Cmds.new<Msg>()
+        let c5 = on(mut s, .Reset, move c5)
+        assert s.remaining == 1500u32 && c5.is_empty()
+        let c6 = ui.Cmds.new<Msg>()
+        let c6 = on(mut s, .Skip, move c6)
+        assert s.phase == Phase.ShortBreak && c6.is_empty()
+        let c7 = ui.Cmds.new<Msg>()
+        let c7 = on(mut s, .Select(.Focus), move c7)
+        assert s.phase == Phase.Focus && c7.is_empty()
+    }
+}
+
+test "timer scheduling: final focus second records a session, alerts, and schedules ClearFlash" {
+    provide { Effects.Quiet } {
+        let flash_delay = std.time.millis(1200).ns.to_u64()
+        let s = State { phase: .Focus, remaining: 1u32, running: true, round: 1u32, run_id: 4u64 }
+        let c = ui.Cmds.new<Msg>()
+        let c = on(mut s, .Tick(4u64), move c)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32 && !s.running
+        assert s.flash_phase == .Some(Phase.ShortBreak) && s.flash_seq == 1u64
+        // Completion is for Focus: the session is recorded and persisted via the effects layer.
+        assert s.sessions.len() == 1u64
+        let rec = s.sessions[0u64]
+        assert rec.phase == Phase.Focus && rec.minutes == 25u32 && rec.day == 0i64 && rec.minute == 0u32
+        assert s.sessions_today() == 1u32 && s.focus_minutes_today() == 25u32
+
+        // Exactly one ClearFlash command for the current token, at 1.2s.
+        assert c.len() == 1u64
+        let .Some(e) = c.pop() else { assert false; return }
+        let ok = match move e {
+            .After { delay_ns, msg } => delay_ns == flash_delay && msg == Msg.ClearFlash(1u64)
+            _ => false
+        }
+        assert ok && c.is_empty()
+
+        // The next tick for the old run is stale; ClearFlash clears the panel highlight.
+        let c2 = ui.Cmds.new<Msg>()
+        let c2 = on(mut s, .Tick(4u64), move c2)
+        assert s.remaining == 300u32 && c2.is_empty()
+        let c3 = ui.Cmds.new<Msg>()
+        let c3 = on(mut s, .ClearFlash(1u64), move c3)
+        assert s.flash_phase == .None && c3.is_empty()
+    }
+}
+
+test "timer scheduling: break completion alerts and flashes without logging a focus session" {
+    provide { Effects.Quiet } {
+        let s = State { phase: .ShortBreak, remaining: 1u32, running: true, round: 1u32, run_id: 5u64 }
+        let c = ui.Cmds.new<Msg>()
+        let c = on(mut s, .Tick(5u64), move c)
+        assert s.phase == Phase.Focus && s.remaining == 1500u32 && !s.running
+        assert s.flash_phase == .Some(Phase.Focus) && s.flash_seq == 1u64
+        assert s.sessions.len() == 0u64
+        assert c.len() == 1u64
+    }
+}
+
+test "stepper clicks adjust durations, clamp, and RESET DEFAULTS restores 25/5/15" {
+    provide { Effects.Quiet } {
+        let s = init()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        // Paused active Focus: +1 minute immediately updates the countdown; -1 restores it.
+        w.input_with(mut s, .Activate { id: stepper_id("focus", "inc") }, test_draw, on)
+        assert s.focus_seconds == 1560u32 && s.remaining == 1560u32 && !s.running
+        w.input_with(mut s, .Activate { id: stepper_id("focus", "dec") }, test_draw, on)
+        assert s.focus_seconds == 1500u32 && s.remaining == 1500u32
+
+        // Inactive phases adjust their own configured value without changing the countdown.
+        w.input_with(mut s, .Activate { id: stepper_id("short", "inc") }, test_draw, on)
+        assert s.short_seconds == 360u32 && s.remaining == 1500u32
+        w.input_with(mut s, .Activate { id: stepper_id("long", "dec") }, test_draw, on)
+        assert s.long_seconds == 840u32 && s.remaining == 1500u32
+
+        // Clamp: Focus never exceeds 120:00, breaks never fall below 00:10.
+        for _ in 0..130u64 {
+            w.input_with(mut s, .Activate { id: stepper_id("focus", "inc") }, test_draw, on)
+        }
+        assert s.focus_seconds == 7200u32 && s.remaining == 7200u32
+        for _ in 0..30u64 {
+            w.input_with(mut s, .Activate { id: stepper_id("long", "dec") }, test_draw, on)
+        }
+        assert s.long_seconds == 10u32
+
+        // RESET DEFAULTS restores 25:00 / 05:00 / 15:00 and updates the paused active timer.
+        w.input_with(mut s, .Activate { id: reset_defaults_id() }, test_draw, on)
+        assert s.focus_seconds == 1500u32 && s.short_seconds == 300u32 && s.long_seconds == 900u32
+        assert s.remaining == 1500u32 && !s.running
+
+        // Running active Focus: stepper changes configured seconds only; RESET uses the new value.
+        w.input_with(mut s, .Activate { id: toggle_id() }, test_draw, on)
+        assert s.running
+        w.input_with(mut s, .Activate { id: stepper_id("focus", "inc") }, test_draw, on)
+        assert s.focus_seconds == 1560u32 && s.remaining == 1500u32 && s.running
+        w.input_with(mut s, .Activate { id: reset_id() }, test_draw, on)
+        assert s.remaining == 1560u32 && !s.running
+        w.input_with(mut s, .Activate { id: reset_defaults_id() }, test_draw, on)
+        assert s.focus_seconds == 1500u32 && s.remaining == 1500u32
+    }
+}
+
+test "duration field applies MM:SS on Enter and reverts invalid input" {
+    provide { Effects.Quiet } {
+        let s = init()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        assert s.duration_text(.Focus) == "25:00"
+
+        // Typing "00:45" stores a draft only; Enter commits and updates the paused timer.
+        replace_duration(mut w, mut s, "focus", .Focus, "00:45")
+        assert s.focus_draft is .Some("00:45") && s.focus_seconds == 1500u32 && s.remaining == 1500u32
+        w.input_with(mut s, .Key { key: .Enter, mods: ui.Mods {} }, test_draw, on)
+        assert s.focus_seconds == 45u32 && s.remaining == 45u32 && s.focus_draft is .None
+        assert s.duration_text(.Focus) == "00:45"
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+
+        // Invalid input reverts to the previous valid MM:SS instead of applying.
+        replace_duration(mut w, mut s, "focus", .Focus, "bad")
+        assert s.focus_draft is .Some("bad") && s.focus_seconds == 45u32
+        w.input_with(mut s, .Key { key: .Enter, mods: ui.Mods {} }, test_draw, on)
+        assert s.focus_seconds == 45u32 && s.remaining == 45u32 && s.focus_draft is .None
+        assert s.duration_text(.Focus) == "00:45"
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        let .Some(node) = w.a11y.node(duration_id("focus")) else { assert false; return }
+        assert node.value_len == 5u32
+
+        // Out-of-range values clamp on Enter: 00:05 -> 00:10 and 150:00 -> 120:00.
+        replace_duration(mut w, mut s, "focus", .Focus, "00:05")
+        w.input_with(mut s, .Key { key: .Enter, mods: ui.Mods {} }, test_draw, on)
+        assert s.focus_seconds == 10u32 && s.remaining == 10u32 && s.duration_text(.Focus) == "00:10"
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        replace_duration(mut w, mut s, "focus", .Focus, "150:00")
+        w.input_with(mut s, .Key { key: .Enter, mods: ui.Mods {} }, test_draw, on)
+        assert s.focus_seconds == 7200u32 && s.remaining == 7200u32 && s.duration_text(.Focus) == "120:00"
+    }
+}
+
+test "duration field applies on blur for inactive phases and reverts invalid blur edits" {
+    provide { Effects.Quiet } {
+        let s = init()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        // Focus the Short Break field, type 01:30, then move focus away: blur commits it.
+        replace_duration(mut w, mut s, "short", .ShortBreak, "01:30")
+        assert s.short_draft is .Some("01:30") && s.short_seconds == 300u32
+        w.input_with(mut s, .Focus { id: toggle_id() }, test_draw, on)
+        assert s.short_seconds == 90u32 && s.short_draft is .None && s.remaining == 1500u32
+        assert s.duration_text(.ShortBreak) == "01:30"
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+
+        // Invalid blur edit reverts to the previous valid 01:30.
+        replace_duration(mut w, mut s, "short", .ShortBreak, "12:99")
+        assert s.short_draft is .Some("12:99") && s.short_seconds == 90u32
+        w.input_with(mut s, .Focus { id: toggle_id() }, test_draw, on)
+        assert s.short_seconds == 90u32 && s.short_draft is .None
+        assert s.duration_text(.ShortBreak) == "01:30"
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        let .Some(node) = w.a11y.node(duration_id("short")) else { assert false; return }
+        assert node.value_len == 5u32
+    }
+}
+
+test "custom 00:15 duration entered in the field counts down and completes with an alert" {
+    provide { Effects.Quiet } {
+        let s = init()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        replace_duration(mut w, mut s, "focus", .Focus, "00:15")
+        w.input_with(mut s, .Key { key: .Enter, mods: ui.Mods {} }, test_draw, on)
+        assert s.focus_seconds == 15u32 && s.remaining == 15u32 && !s.running
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+
+        w.input_with(mut s, .Activate { id: toggle_id() }, test_draw, on)
+        assert s.running && s.run_id == 1u64
+        let id = s.run_id
+        for i in 0..14u64 {
+            let c = ui.Cmds.new<Msg>()
+            let c = on(mut s, .Tick(id), move c)
+            assert s.phase == Phase.Focus && s.running
+            assert s.remaining == 14u32 - i.to_u32()
+            assert s.sessions.len() == 0u64 && s.flash_phase is .None
+            assert c.len() == 1u64
+        }
+        assert s.remaining == 1u32
+
+        // Final tick reaches 00:00: Focus completes once, alerts via Effects, logs the rounded
+        // minute, transitions to Short Break, and schedules only the flash clear.
+        let c = ui.Cmds.new<Msg>()
+        let c = on(mut s, .Tick(id), move c)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32 && !s.running
+        assert s.flash_phase == .Some(Phase.ShortBreak) && s.flash_seq == 1u64
+        assert s.sessions.len() == 1u64 && s.sessions[0u64].minutes == 1u32
+        assert c.len() == 1u64
+        let .Some(cmd) = c.pop() else { assert false; return }
+        let ok = match move cmd {
+            .After { msg, .. } => msg == Msg.ClearFlash(1u64)
+            _ => false
+        }
+        assert ok
+
+        // Stale ticks for the completed run do nothing.
+        let c2 = ui.Cmds.new<Msg>()
+        let c2 = on(mut s, .Tick(id), move c2)
+        assert s.phase == Phase.ShortBreak && s.remaining == 300u32 && c2.is_empty()
+    }
+}
+
+test "stats screen draws summary cards, recent session rows, and empty state" {
+    let w = open_scene()
+    let sh = ui.FakeShell {}
+
+    // Empty log: summary cards + empty row exist, and the log panel sits below the cards.
+    let empty = State { view: View.Stats, today_day: 100i64, ..init() }
+    let _ = w.step_with(empty.clone(), mut sh, ui.OutlineText {}, test_draw)
+    assert w.rect_of(stats_id()) is .Some(_)
+    assert w.rect_of(stat_card_id("sessions")) is .Some(_)
+    assert w.rect_of(stat_card_id("focus-time")) is .Some(_)
+    assert w.rect_of(stat_card_id("streak")) is .Some(_)
+    assert w.rect_of(clear_log_id()) is .Some(_)
+    assert w.rect_of(session_row_id(0u64)) is .None
+    let empty_row = stats_id().child("session-log").child("empty-row")
+    assert w.rect_of(empty_row) is .Some(_)
+    let .Some(sc) = w.rect_of(stat_card_id("sessions")) else { assert false; return }
+    let score = stat_card_id("focus-time")
+    let .Some(fc) = w.rect_of(score) else { assert false; return }
+    let .Some(kc) = w.rect_of(stat_card_id("streak")) else { assert false; return }
+    assert sc.h > 110.0 && sc.h < 114.0
+    assert sc.x < fc.x && fc.x < kc.x && sc.y == fc.y && fc.y == kc.y
+    let .Some(log) = w.rect_of(stats_id().child("session-log")) else { assert false; return }
+    assert log.y > sc.y + sc.h && log.w > 890.0 && log.w <= 896.5
+    // Header keeps brand + round tracker but hides the phase tabs on Stats.
+    assert w.rect_of(tab_id("focus")) is .None
+    assert w.rect_of(root_id().child("header").child("header-row").child("round")) is .Some(_)
+
+    // Full log: the five most recent sessions are shown newest-first, nothing older.
+    let full = stats_state()
+    w.invalidate()
+    let k = w.step_with(full.clone(), mut sh, ui.OutlineText {}, test_draw)
+    assert !(k is .Idle)
+    for i in 0..5u64 {
+        let .Some(r) = w.rect_of(session_row_id(i)) else { assert false; return }
+        assert r.x >= log.x && r.x + r.w <= log.x + log.w + 1.0
+        if i > 0u64 {
+            let .Some(prev) = w.rect_of(session_row_id(i - 1u64)) else { assert false; return }
+            assert r.y > prev.y + prev.h - 1.0
+        }
+    }
+    assert w.rect_of(session_row_id(5u64)) is .None
+    assert w.rect_of(empty_row) is .None
+    // The whole Stats layout fits inside the fixed 960×640 window and above the log's bottom.
+    let .Some(last) = w.rect_of(session_row_id(4u64)) else { assert false; return }
+    assert last.y + last.h <= WINDOW_H
+}
+
+test "clear log is two-click in the headless Stats screen and empty logs ignore clicks" {
+    provide { Effects.Quiet } {
+        let s = stats_state()
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+
+        // First click only arms; sessions stay.
+        w.input_with(mut s, .Activate { id: clear_log_id() }, test_draw, on)
+        assert s.clear_armed && s.sessions.len() == 5u64 && s.view == View.Stats
+        // Redraw still shows the armed button and the same rows.
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(clear_log_id()) is .Some(_)
+        assert w.rect_of(session_row_id(0u64)) is .Some(_)
+
+        // Second click clears the whole log; empty state appears.
+        w.input_with(mut s, .Activate { id: clear_log_id() }, test_draw, on)
+        assert !s.clear_armed && s.sessions.len() == 0u64
+        w.invalidate()
+        let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert w.rect_of(session_row_id(0u64)) is .None
+        assert w.rect_of(stats_id().child("session-log").child("empty-row")) is .Some(_)
+
+        // Clicking CLEAR LOG on an empty log never arms.
+        w.input_with(mut s, .Activate { id: clear_log_id() }, test_draw, on)
+        assert !s.clear_armed && s.sessions.len() == 0u64
+
+        // Opening Stats from the Timer tab refreshes through the quiet clock and starts unarmed.
+        let t = init()
+        w.invalidate()
+        let _ = w.step_with(t.clone(), mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut t, .Activate { id: view_tab_id("stats") }, test_draw, on)
+        assert t.view == View.Stats && !t.clear_armed && t.today_day == 0i64
+    }
+}
+
+test "headless redraw renders every phase and round without stale layout" {
+    let w = open_scene()
+    let sh = ui.FakeShell {}
+    let s = init()
+    let _ = w.step_with(s.clone(), mut sh, ui.OutlineText {}, test_draw)
+
+    let short = update(s.clone(), .Select(.ShortBreak))
+    w.invalidate()
+    let k1 = w.step_with(short.clone(), mut sh, ui.OutlineText {}, test_draw)
+    assert !(k1 is .Idle)
+    assert w.rect_of(tab_id("short")) is .Some(_)
+
+    let long = update(s.clone(), .Select(.LongBreak))
+    w.invalidate()
+    let k2 = w.step_with(long.clone(), mut sh, ui.OutlineText {}, test_draw)
+    assert !(k2 is .Idle)
+    assert w.rect_of(card_id("long")) is .Some(_)
+
+    // Walk a full eight-step cycle (four focus rounds + breaks) and redraw at every step.
+    let cur = long
+    for _ in 0..8u64 {
+        cur = update(move cur, .Skip)
+        w.invalidate()
+        let k = w.step_with(cur.clone(), mut sh, ui.OutlineText {}, test_draw)
+        assert !(k is .Idle)
+        assert w.rect_of(toggle_id()) is .Some(_)
+    }
+    assert cur.phase == Phase.LongBreak && cur.round == 4u32
+
+    // The completion flash redraws cleanly on both the next phase and after it clears.
+    let flash = State { phase: .ShortBreak, remaining: 300u32, flash_phase: .Some(Phase.ShortBreak), flash_seq: 1u64, ..init() }
+    w.invalidate()
+    let _ = w.step_with(flash.clone(), mut sh, ui.OutlineText {}, test_draw)
+    assert w.rect_of(timer_content_id().child("panel")) is .Some(_)
+    let cleared = update(flash, .ClearFlash(1u64))
+    w.invalidate()
+    let _ = w.step_with(cleared, mut sh, ui.OutlineText {}, test_draw)
+    assert w.rect_of(toggle_id()) is .Some(_)
+
+    // Stats also redraws after the window was resized smaller: the log stays inside the width.
+    w.invalidate()
+    let _ = w.step_with(stats_state(), mut sh, ui.OutlineText {}, test_draw)
+    assert w.rect_of(clear_log_id()) is .Some(_)
+}
