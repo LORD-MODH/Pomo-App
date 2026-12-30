@@ -38,7 +38,8 @@ chmod +x "$APP/Contents/MacOS/pomo"
 cp "$LOGO_SRC" "$APP/Contents/Resources/PomoLogo.png"
 
 ICONSET_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pomo-icon.XXXXXX")"
-trap 'rm -rf "$ICONSET_DIR"' EXIT
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/pomo-dmg.XXXXXX")"
+trap 'rm -rf "$ICONSET_DIR" "$STAGE_DIR"' EXIT
 ICONSET="$ICONSET_DIR/AppIcon.iconset"
 mkdir -p "$ICONSET"
 make_icon() {
@@ -100,7 +101,12 @@ codesign --force --deep --sign - "$APP"
 codesign --verify --verbose "$APP"
 
 echo "==> Creating $DMG"
-hdiutil create -volname "$APP_NAME" -srcfolder "$APP" -ov -format UDZO "$DMG" >/dev/null
+# Stage the app beside the standard /Applications symlink so the mounted image shows the
+# usual drag-to-Applications install layout.
+rm -rf "$STAGE_DIR"/*
+cp -R "$APP" "$STAGE_DIR/Pomo.app"
+ln -s /Applications "$STAGE_DIR/Applications"
+hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE_DIR" -ov -format UDZO "$DMG" >/dev/null
 
 echo "==> Creating $ZIP"
 rm -f "$ZIP"
