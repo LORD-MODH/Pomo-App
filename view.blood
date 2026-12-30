@@ -6,6 +6,13 @@ namespace pomo_app
 // --- Window and layout metrics (logical points at 1x) ----------------------
 pub const WINDOW_W: f32 = 960.0
 pub const WINDOW_H: f32 = 640.0
+/// Minimum supported content size: keeps the header row, three status cards, Stats cards,
+/// and the seven-column ringtone row readable without overlap or clipping.
+pub const WINDOW_MIN_W: f32 = 720.0
+pub const WINDOW_MIN_H: f32 = 640.0
+/// Below this width the page gutter tightens from 24pt to 16pt so the ringtone grid keeps
+/// comfortable label padding at the 720pt minimum.
+const NARROW_W: f32 = 820.0
 /// Top strip reserved inside the header for the native macOS traffic-light controls.
 const TITLE_STRIP: f32 = 28.0
 /// Stitch `max-w-4xl`.
@@ -41,6 +48,20 @@ pub struct Palette {
     pub long: u32
     pub long_on: u32
     pub long_hover: u32
+    /// Explicit semantic button tokens so every control has a guaranteed fill/ink/border pair
+    /// independent of the native window theme (never falls back to `ui.Theme` dark defaults).
+    pub btn_secondary_bg: u32
+    pub btn_secondary_text: u32
+    pub btn_secondary_border: u32
+    pub btn_primary_bg: u32
+    pub btn_primary_text: u32
+    pub stepper_bg: u32
+    pub stepper_text: u32
+    pub stepper_border: u32
+    pub tab_inactive_bg: u32
+    pub tab_inactive_text: u32
+    pub tab_active_bg: u32
+    pub tab_active_text: u32
 }
 
 /// Resolve the active theme's palette. Brutalist Dark is the canonical POMO token set.
@@ -64,6 +85,18 @@ pub fn palette(theme: Theme) -> Palette {
             long: 0x698AFCu32
             long_on: 0x002171u32
             long_hover: 0xB6C4FFu32
+            btn_secondary_bg: 0x292A2Du32
+            btn_secondary_text: 0xE3E2E6u32
+            btn_secondary_border: 0x5B403Du32
+            btn_primary_bg: 0xFD5746u32
+            btn_primary_text: 0x5C0001u32
+            stepper_bg: 0x292A2Du32
+            stepper_text: 0xE3E2E6u32
+            stepper_border: 0x5B403Du32
+            tab_inactive_bg: 0x1B1B1Fu32
+            tab_inactive_text: 0xE3E2E6u32
+            tab_active_bg: 0xFD5746u32
+            tab_active_text: 0x5C0001u32
         }
         .TokyoNight => Palette {
             surface: 0x1A1B26u32
@@ -83,6 +116,18 @@ pub fn palette(theme: Theme) -> Palette {
             long: 0x7AA2F7u32
             long_on: 0x101D42u32
             long_hover: 0xA8C0FFu32
+            btn_secondary_bg: 0x2F3549u32
+            btn_secondary_text: 0xC0CAF5u32
+            btn_secondary_border: 0x414868u32
+            btn_primary_bg: 0xF7768Eu32
+            btn_primary_text: 0x3A0D16u32
+            stepper_bg: 0x2F3549u32
+            stepper_text: 0xC0CAF5u32
+            stepper_border: 0x414868u32
+            tab_inactive_bg: 0x24283Bu32
+            tab_inactive_text: 0xC0CAF5u32
+            tab_active_bg: 0xF7768Eu32
+            tab_active_text: 0x3A0D16u32
         }
         .Monochrome => Palette {
             surface: 0x080808u32
@@ -102,6 +147,18 @@ pub fn palette(theme: Theme) -> Palette {
             long: 0xA8A8A8u32
             long_on: 0x000000u32
             long_hover: 0xC4C4C4u32
+            btn_secondary_bg: 0x242424u32
+            btn_secondary_text: 0xF5F5F5u32
+            btn_secondary_border: 0x8A8A8Au32
+            btn_primary_bg: 0xF2F2F2u32
+            btn_primary_text: 0x000000u32
+            stepper_bg: 0x242424u32
+            stepper_text: 0xF5F5F5u32
+            stepper_border: 0x8A8A8Au32
+            tab_inactive_bg: 0x242424u32
+            tab_inactive_text: 0xF5F5F5u32
+            tab_active_bg: 0xF2F2F2u32
+            tab_active_text: 0x000000u32
         }
         .LightPaper => Palette {
             surface: 0xF4F1EAu32
@@ -114,13 +171,25 @@ pub fn palette(theme: Theme) -> Palette {
             outline_variant: 0x948A77u32
             focus: 0xB83A26u32
             focus_on: 0xFFF8F4u32
-            focus_hover: 0xD96A57u32
+            focus_hover: 0x9A2F1Eu32
             short: 0x2F6F5Eu32
             short_on: 0xF2FBF7u32
-            short_hover: 0x4B8C7Au32
+            short_hover: 0x245A4Cu32
             long: 0x2F5AA8u32
             long_on: 0xF4F7FFu32
-            long_hover: 0x567FD0u32
+            long_hover: 0x254A8Eu32
+            btn_secondary_bg: 0xFBF9F4u32
+            btn_secondary_text: 0x1A1A1Au32
+            btn_secondary_border: 0x524C40u32
+            btn_primary_bg: 0xB83A26u32
+            btn_primary_text: 0xFFF8F4u32
+            stepper_bg: 0xFBF9F4u32
+            stepper_text: 0x1A1A1Au32
+            stepper_border: 0x524C40u32
+            tab_inactive_bg: 0xFBF9F4u32
+            tab_inactive_text: 0x1A1A1Au32
+            tab_active_bg: 0xB83A26u32
+            tab_active_text: 0xFFF8F4u32
         }
     }
 }
@@ -166,6 +235,16 @@ fn on_accent(pal: Palette, phase: Phase) -> ui.Color {
     rgb(hex)
 }
 
+/// Primary fill/ink for a phase. Focus uses the explicit `btn_primary_*` token; breaks keep
+/// their phase accent pairs so each phase stays identifiable.
+fn primary_pair(pal: Palette, phase: Phase) -> (u32, u32) {
+    match phase {
+        .Focus => (pal.btn_primary_bg, pal.btn_primary_text)
+        .ShortBreak => (pal.short, pal.short_on)
+        .LongBreak => (pal.long, pal.long_on)
+    }
+}
+
 /// Hover fill for the primary button: the tonal token (`primary` / `secondary` / `tertiary`).
 fn accent_hover(pal: Palette, phase: Phase) -> ui.Color {
     let hex: u32 = match phase {
@@ -176,9 +255,36 @@ fn accent_hover(pal: Palette, phase: Phase) -> ui.Color {
     rgb(hex)
 }
 
-/// Pressed fill for the primary button: the accent pushed toward its dark on-accent ink.
+/// Pressed fill for primary buttons. Dark themes push the accent toward its dark on-accent
+/// ink; light themes push it toward black so light on-accent text keeps its contrast.
 fn accent_pressed(pal: Palette, phase: Phase) -> ui.Color {
-    ui.Color.mix_srgb(accent(pal, phase), on_accent(pal, phase), 0.25)
+    if pal.surface == 0xF4F1EAu32 {
+        ui.Color.mix_srgb(accent(pal, phase), rgb(0x000000u32), 0.20)
+    } else {
+        ui.Color.mix_srgb(accent(pal, phase), on_accent(pal, phase), 0.25)
+    }
+}
+
+/// Hover fill for a flat button: mixed 12% from its fill toward its own ink (dark themes
+/// lighten, light themes darken) while the label keeps the same high-contrast ink.
+fn button_hover(bg_hex: u32, ink_hex: u32) -> ui.Color {
+    ui.Color.mix_srgb(rgb(bg_hex), rgb(ink_hex), 0.12)
+}
+
+/// Pressed fill for a flat button: mixed 24% from its fill toward its own ink.
+fn button_pressed(bg_hex: u32, ink_hex: u32) -> ui.Color {
+    ui.Color.mix_srgb(rgb(bg_hex), rgb(ink_hex), 0.24)
+}
+
+/// Horizontal page gutter. Wide windows center the 896pt content column between equal
+/// gutters; narrow windows tighten to 16pt so the 720pt minimum keeps every control legible.
+fn page_side(vw: f32) -> f32 {
+    if vw < NARROW_W {
+        16.0
+    } else {
+        let balanced = (vw - CONTENT_MAX_W) / 2.0
+        if balanced > 24.0 { balanced } else { 24.0 }
+    }
 }
 
 fn phases() -> [Phase; 3] {
@@ -288,11 +394,12 @@ fn register_shortcuts(mut v: ui.View<Msg>) {
 // --- Header ----------------------------------------------------------------
 
 fn draw_header(s: State, pal: Palette, logo: ui.ImageId, mut v: ui.View<Msg>) {
+    let side = page_side(v.width())
     let frame = v.style(ui.Style { bg: .Some(rgb(pal.surface)), ..square_base() })
-    // Stitch header is `px-6 py-3 border-b border-outline-variant`; top padding is enlarged
-    // by TITLE_STRIP so the wordmark and tabs clear the native window controls.
+    // Header content shares the main column's gutter so POMO and the round tracker align with
+    // the 896pt panel edge on wide monitors and keep balanced gutters on compact windows.
     let inset = v.style(ui.Style {
-        pad: ui.Insets { left: 24.0, top: TITLE_STRIP, right: 24.0, bottom: 12.0 }
+        pad: ui.Insets { left: side, top: TITLE_STRIP, right: side, bottom: 12.0 }
         ..square_base()
     })
     let rule = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
@@ -327,10 +434,10 @@ fn draw_brand(s: State, pal: Palette, logo: ui.ImageId, mut v: ui.View<Msg>) {
 fn draw_tabs(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let frame = v.style(ui.Style {
         border_w: 1.0
-        border: .Some(rgb(pal.outline_variant))
+        border: .Some(rgb(pal.btn_secondary_border))
         ..square_base()
     })
-    let sep = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
+    let sep = v.style(ui.Style { bg: .Some(rgb(pal.btn_secondary_border)), ..square_base() })
     let items = phases()
     v.row("tabs", ui.Box { w: .Hug, h: .Fixed { pt: TAB_H }, align: .Center, style: frame }, |mut v| {
         for i in 0..3u64 {
@@ -346,17 +453,18 @@ fn tab_button(s: State, pal: Palette, phase: Phase, mut v: ui.View<Msg>) {
     let key = "tab-${phase_key(phase)}"
     let active = s.phase == phase
     let id = v.scope_id().child(key)
-    let bg: Option<ui.Color> = if active { .Some(accent(pal, phase)) } else { .None }
-    let hover_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_high)) }
-    let pressed_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_highest)) }
-    let fg = if active { on_accent(pal, phase) } else { rgb(pal.on_surface_variant) }
+    let (active_bg, active_ink) = primary_pair(pal, phase)
+    let bg = if active { rgb(active_bg) } else { rgb(pal.tab_inactive_bg) }
+    let fg = if active { rgb(active_ink) } else { rgb(pal.tab_inactive_text) }
+    let hover_bg = if active { accent_hover(pal, phase) } else { button_hover(pal.tab_inactive_bg, pal.tab_inactive_text) }
+    let pressed_bg = if active { accent_pressed(pal, phase) } else { button_pressed(pal.tab_inactive_bg, pal.tab_inactive_text) }
     let st = v.style(ui.Style {
-        bg
-        hover_bg
-        pressed_bg
+        bg: .Some(bg)
+        hover_bg: .Some(hover_bg)
+        pressed_bg: .Some(pressed_bg)
         color: .Some(fg)
-        hover_color: .Some(if active { on_accent(pal, phase) } else { rgb(pal.on_surface) })
-        pressed_color: .Some(if active { on_accent(pal, phase) } else { rgb(pal.on_surface) })
+        hover_color: .Some(fg)
+        pressed_color: .Some(fg)
         font: button_font()
         pad: ui.Insets.xy(16.0, 8.0)
         focus_for: id
@@ -407,13 +515,14 @@ fn draw_banner(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let ink = on_accent(pal, next)
     let msg = label_style(mut v, 13.0, ui.FACE_SEMIBOLD, ink, 1.04)
     let hint = label_style(mut v, 11.0, ui.FACE_SEMIBOLD, ink, 1.1)
+    let side = page_side(v.width())
     v.row("alert-banner", ui.Box {
         w: .Fill
         h: .Fixed { pt: BANNER_H }
         style: bar
         align: .Center
         justify: .SpaceBetween
-        pad: ui.Insets { left: 24.0, top: 0.0, right: 24.0, bottom: 0.0 }
+        pad: ui.Insets { left: side, top: 0.0, right: side, bottom: 0.0 }
     }, |mut v| {
         v.text("alert-message", alert_banner_text(next), msg)
         v.text("alert-dismiss", "CLICK TO DISMISS", hint)
@@ -424,22 +533,23 @@ fn draw_banner(s: State, pal: Palette, mut v: ui.View<Msg>) {
 // --- Top-level view switcher ----------------------------------------------
 
 fn draw_view_switcher(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let side = page_side(v.width())
     let band = v.style(ui.Style { bg: .Some(rgb(pal.surface)), ..square_base() })
     let rule = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
     let bar_pad = ui.Box {
         w: .Fill
         h: .Hug
         justify: .Center
-        pad: ui.Insets { left: 24.0, top: 10.0, right: 24.0, bottom: 10.0 }
+        pad: ui.Insets { left: side, top: 10.0, right: side, bottom: 10.0 }
     }
     v.col("view-switcher", ui.Box { w: .Fill, h: .Hug, style: band }, |mut v| {
         v.row("view-bar", bar_pad, |mut v| {
             let frame = v.style(ui.Style {
                 border_w: 1.0
-                border: .Some(rgb(pal.outline_variant))
+                border: .Some(rgb(pal.btn_secondary_border))
                 ..square_base()
             })
-            let sep = v.style(ui.Style { bg: .Some(rgb(pal.outline_variant)), ..square_base() })
+            let sep = v.style(ui.Style { bg: .Some(rgb(pal.btn_secondary_border)), ..square_base() })
             v.row("view-tabs", ui.Box { w: .Hug, h: .Fixed { pt: TAB_H }, align: .Center, style: frame }, |mut v| {
                 view_tab_button(s, pal, View.Timer, mut v)
                 v.rect("view-sep-1", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: sep })
@@ -456,20 +566,19 @@ fn view_tab_button(s: State, pal: Palette, view: View, mut v: ui.View<Msg>) {
     let key = "view-${view_key(view)}"
     let active = s.view == view
     let id = v.scope_id().child(key)
-    // Active top-level tab uses the focus accent from the active palette.
-    let active_accent = accent(pal, .Focus)
-    let active_ink = on_accent(pal, .Focus)
-    let bg: Option<ui.Color> = if active { .Some(active_accent) } else { .None }
-    let hover_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_high)) }
-    let pressed_bg: Option<ui.Color> = if active { .None } else { .Some(rgb(pal.surface_highest)) }
-    let fg = if active { active_ink } else { rgb(pal.on_surface_variant) }
+    // Active top-level tab uses the explicit theme tab tokens; inactive tabs use the
+    // high-contrast inactive tab fill/ink pair instead of falling back to ui.Theme.
+    let bg = if active { rgb(pal.tab_active_bg) } else { rgb(pal.tab_inactive_bg) }
+    let fg = if active { rgb(pal.tab_active_text) } else { rgb(pal.tab_inactive_text) }
+    let hover_bg = if active { accent_hover(pal, .Focus) } else { button_hover(pal.tab_inactive_bg, pal.tab_inactive_text) }
+    let pressed_bg = if active { accent_pressed(pal, .Focus) } else { button_pressed(pal.tab_inactive_bg, pal.tab_inactive_text) }
     let st = v.style(ui.Style {
-        bg
-        hover_bg
-        pressed_bg
+        bg: .Some(bg)
+        hover_bg: .Some(hover_bg)
+        pressed_bg: .Some(pressed_bg)
         color: .Some(fg)
-        hover_color: .Some(if active { active_ink } else { rgb(pal.on_surface) })
-        pressed_color: .Some(if active { active_ink } else { rgb(pal.on_surface) })
+        hover_color: .Some(fg)
+        pressed_color: .Some(fg)
         font: button_font()
         pad: ui.Insets.xy(24.0, 8.0)
         focus_for: id
@@ -492,12 +601,13 @@ fn draw_main(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let compact = s.banner_phase is .Some(_)
     let pad_v = if compact { 10.0 } else { 32.0 }
     let content_gap = if compact { 14.0 } else { 24.0 }
+    let side = page_side(v.width())
     v.col("main", ui.Box {
         w: .Fill
         h: .Fill
         align: .Center
         justify: .Center
-        pad: ui.Insets { left: 24.0, top: pad_v, right: 24.0, bottom: pad_v }
+        pad: ui.Insets { left: side, top: pad_v, right: side, bottom: pad_v }
     }, |mut v| {
         v.col("content", ui.Box { w: .Fill, max_w: CONTENT_MAX_W, h: .Hug, gap: content_gap }, |mut v| {
             draw_panel(s, pal, mut v)
@@ -588,8 +698,8 @@ fn draw_controls(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let row_pad = ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }
     v.row("controls", row_pad, |mut v| {
         primary_button(s, pal, mut v)
-        outlined_button(pal, mut v, "reset", "RESET", false, .Reset)
-        outlined_button(pal, mut v, "skip", "SKIP PHASE", true, .Skip)
+        outlined_button(pal, mut v, "reset", "RESET", .Reset)
+        outlined_button(pal, mut v, "skip", "SKIP PHASE", .Skip)
     })
 }
 
@@ -598,10 +708,11 @@ fn primary_button(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let key = "toggle"
     let label = if s.running { "PAUSE" } else { "START" }
     let id = v.scope_id().child(key)
-    let fill = accent(pal, s.phase)
+    let (fill_hex, ink_hex) = primary_pair(pal, s.phase)
+    let fill = rgb(fill_hex)
     let hover = accent_hover(pal, s.phase)
     let pressed = accent_pressed(pal, s.phase)
-    let ink = on_accent(pal, s.phase)
+    let ink = rgb(ink_hex)
     let st = v.style(ui.Style {
         bg: .Some(fill)
         hover_bg: .Some(hover)
@@ -617,20 +728,21 @@ fn primary_button(s: State, pal: Palette, mut v: ui.View<Msg>) {
     v.button_box(key, label, .Hug, .Fixed { pt: BUTTON_H }, st, .Toggle)
 }
 
-/// Secondary (RESET) and tertiary (SKIP PHASE): transparent on the panel with a 1px
-/// outline-variant border; the tertiary variant stays muted until hovered.
-fn outlined_button(pal: Palette, mut v: ui.View<Msg>, key: str, label: str, muted: bool, move msg: Msg) {
+/// Secondary (RESET) and tertiary (SKIP PHASE): explicit secondary button fill, ink, and
+/// border from the active theme so both labels stay high-contrast (light paper in Light Paper).
+fn outlined_button(pal: Palette, mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     let id = v.scope_id().child(key)
-    let fg = if muted { rgb(pal.on_surface_variant) } else { rgb(pal.on_surface) }
+    let bg = pal.btn_secondary_bg
+    let fg = pal.btn_secondary_text
     let st = v.style(ui.Style {
-        bg: .None
-        hover_bg: .Some(rgb(pal.surface_high))
-        pressed_bg: .Some(rgb(pal.surface_highest))
+        bg: .Some(rgb(bg))
+        hover_bg: .Some(button_hover(bg, fg))
+        pressed_bg: .Some(button_pressed(bg, fg))
         border_w: 1.0
-        border: .Some(rgb(pal.outline_variant))
-        color: .Some(fg)
-        hover_color: .Some(rgb(pal.on_surface))
-        pressed_color: .Some(rgb(pal.on_surface))
+        border: .Some(rgb(pal.btn_secondary_border))
+        color: .Some(rgb(fg))
+        hover_color: .Some(rgb(fg))
+        pressed_color: .Some(rgb(fg))
         font: button_font()
         pad: ui.Insets.xy(24.0, 12.0)
         focus_for: id
@@ -717,7 +829,7 @@ fn duration_field(s: State, pal: Palette, phase: Phase, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style {
         bg: .Some(rgb(pal.field_bg))
         border_w: 1.0
-        border: .Some(rgb(pal.outline_variant))
+        border: .Some(rgb(pal.btn_secondary_border))
         pressed_bg: .Some(rgb(pal.field_bg))
         pressed_border: .Some(accent(pal, phase))
         color: .Some(rgb(pal.on_surface))
@@ -747,15 +859,17 @@ fn duration_field(s: State, pal: Palette, phase: Phase, mut v: ui.View<Msg>) {
 
 fn step_button(pal: Palette, mut v: ui.View<Msg>, phase: Phase, key: str, glyph: str, delta: i32) {
     let id = v.scope_id().child(key)
+    let bg = pal.stepper_bg
+    let fg = pal.stepper_text
     let st = v.style(ui.Style {
-        bg: .None
-        hover_bg: .Some(rgb(pal.surface_high))
-        pressed_bg: .Some(rgb(pal.surface_highest))
+        bg: .Some(rgb(bg))
+        hover_bg: .Some(button_hover(bg, fg))
+        pressed_bg: .Some(button_pressed(bg, fg))
         border_w: 1.0
-        border: .Some(rgb(pal.outline_variant))
-        color: .Some(rgb(pal.on_surface))
-        hover_color: .Some(rgb(pal.on_surface))
-        pressed_color: .Some(rgb(pal.on_surface))
+        border: .Some(rgb(pal.stepper_border))
+        color: .Some(rgb(fg))
+        hover_color: .Some(rgb(fg))
+        pressed_color: .Some(rgb(fg))
         font: ui.Font { size_pt: 14.0, face: ui.FACE_MONO, explicit_face: true, tabular_digits: true, align: ui.TextAlign.Center }
         pad: ui.Insets.xy(0.0, 0.0)
         focus_for: id
@@ -767,12 +881,13 @@ fn step_button(pal: Palette, mut v: ui.View<Msg>, phase: Phase, key: str, glyph:
 // --- Stats view ------------------------------------------------------------
 
 fn draw_stats(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let side = page_side(v.width())
     v.col("main", ui.Box {
         w: .Fill
         h: .Fill
         align: .Center
         justify: .Start
-        pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 16.0 }
+        pad: ui.Insets { left: side, top: 20.0, right: side, bottom: 16.0 }
     }, |mut v| {
         v.col("stats", ui.Box { w: .Fill, max_w: CONTENT_MAX_W, h: .Hug, gap: 16.0 }, |mut v| {
             draw_stats_summary(s, pal, mut v)
@@ -874,17 +989,18 @@ fn clear_log_button(s: State, pal: Palette, mut v: ui.View<Msg>) {
     let key = "clear-log"
     let id = v.scope_id().child(key)
     let armed = s.clear_armed
-    let border_c = if armed { accent(pal, .Focus) } else { rgb(pal.outline_variant) }
-    let fg = if armed { rgb(pal.on_surface) } else { rgb(pal.on_surface_variant) }
+    let bg = pal.btn_secondary_bg
+    let fg = pal.btn_secondary_text
+    let border_c = if armed { accent(pal, .Focus) } else { rgb(pal.btn_secondary_border) }
     let st = v.style(ui.Style {
-        bg: .None
-        hover_bg: .Some(rgb(pal.surface_high))
-        pressed_bg: .Some(rgb(pal.surface_highest))
-        border_w: 1.0
+        bg: .Some(rgb(bg))
+        hover_bg: .Some(button_hover(bg, fg))
+        pressed_bg: .Some(button_pressed(bg, fg))
+        border_w: if armed { 2.0 } else { 1.0 }
         border: .Some(border_c)
-        color: .Some(fg)
-        hover_color: .Some(rgb(pal.on_surface))
-        pressed_color: .Some(rgb(pal.on_surface))
+        color: .Some(rgb(fg))
+        hover_color: .Some(rgb(fg))
+        pressed_color: .Some(rgb(fg))
         font: ui.Font { size_pt: 11.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 1.1, align: ui.TextAlign.Center }
         pad: ui.Insets.xy(12.0, 6.0)
         focus_for: id
@@ -923,12 +1039,13 @@ fn session_row(pal: Palette, sess: Session, today: i64, i: u64, mut v: ui.View<M
 // --- Settings view ---------------------------------------------------------
 
 fn draw_settings(s: State, pal: Palette, mut v: ui.View<Msg>) {
+    let side = page_side(v.width())
     v.col("main", ui.Box {
         w: .Fill
         h: .Fill
         align: .Center
         justify: .Start
-        pad: ui.Insets { left: 24.0, top: 16.0, right: 24.0, bottom: 12.0 }
+        pad: ui.Insets { left: side, top: 16.0, right: side, bottom: 12.0 }
     }, |mut v| {
         v.col("settings", ui.Box { w: .Fill, max_w: CONTENT_MAX_W, h: .Hug, gap: 12.0 }, |mut v| {
             settings_theme_card(s, pal, mut v)
@@ -975,13 +1092,17 @@ fn theme_option(s: State, pal: Palette, theme: Theme, mut v: ui.View<Msg>) {
     let active = s.settings.theme == theme
     let key = "theme-${theme.key()}"
     let id = v.scope_id().child(key)
-    let border_c = if active { accent(pal, .Focus) } else { rgb(pal.outline_variant) }
+    let sec_bg = pal.btn_secondary_bg
+    let sec_fg = pal.btn_secondary_text
+    let border_c = if active { accent(pal, .Focus) } else { rgb(pal.btn_secondary_border) }
     let border_w = if active { 2.0 } else { 1.0 }
-    let bg: Option<ui.Color> = if active { .Some(rgb(pal.surface_high)) } else { .Some(rgb(pal.field_bg)) }
+    let bg = if active { sec_bg } else { pal.surface }
+    let hover_bg = if active { button_hover(sec_bg, sec_fg) } else { rgb(sec_bg) }
+    let pressed_bg = if active { button_pressed(sec_bg, sec_fg) } else { button_hover(sec_bg, sec_fg) }
     let st = v.style(ui.Style {
-        bg
-        hover_bg: .Some(rgb(pal.surface_high))
-        pressed_bg: .Some(rgb(pal.surface_highest))
+        bg: .Some(rgb(bg))
+        hover_bg: .Some(hover_bg)
+        pressed_bg: .Some(pressed_bg)
         border_w
         border: .Some(border_c)
         pad: ui.Insets.all(10.0)
@@ -993,7 +1114,7 @@ fn theme_option(s: State, pal: Palette, theme: Theme, mut v: ui.View<Msg>) {
     v.col(key, ui.Box { w: .Fill, h: .Hug, style: st, gap: 8.0 }, |mut v| {
         let swatch_frame = v.style(ui.Style {
             border_w: 1.0
-            border: .Some(rgb(pal.outline_variant))
+            border: .Some(rgb(pal.btn_secondary_border))
             clip_children: true
             ..square_base()
         })
@@ -1036,19 +1157,29 @@ fn ringtone_button(s: State, pal: Palette, ringtone: Ringtone, mut v: ui.View<Ms
     let active = s.settings.ringtone == ringtone
     let key = "ringtone-${ringtone.key()}"
     let id = v.scope_id().child(key)
-    let border_c = if active { accent(pal, .Focus) } else { rgb(pal.outline_variant) }
-    let border_w = if active { 2.0 } else { 1.0 }
-    let bg: Option<ui.Color> = if active { .Some(rgb(pal.surface_high)) } else { .None }
-    let fg = if active { rgb(pal.on_surface) } else { rgb(pal.on_surface_variant) }
+    let (active_bg, active_ink) = primary_pair(pal, .Focus)
+    let bg = if active { active_bg } else { pal.btn_secondary_bg }
+    let fg = if active { active_ink } else { pal.btn_secondary_text }
+    let hover_bg = if active {
+        accent_hover(pal, .Focus)
+    } else {
+        button_hover(pal.btn_secondary_bg, pal.btn_secondary_text)
+    }
+    let pressed_bg = if active {
+        accent_pressed(pal, .Focus)
+    } else {
+        button_pressed(pal.btn_secondary_bg, pal.btn_secondary_text)
+    }
+    let border_c = if active { accent(pal, .Focus) } else { rgb(pal.btn_secondary_border) }
     let st = v.style(ui.Style {
-        bg
-        hover_bg: .Some(rgb(pal.surface_high))
-        pressed_bg: .Some(rgb(pal.surface_highest))
-        border_w
+        bg: .Some(rgb(bg))
+        hover_bg: .Some(hover_bg)
+        pressed_bg: .Some(pressed_bg)
+        border_w: if active { 2.0 } else { 1.0 }
         border: .Some(border_c)
-        color: .Some(fg)
-        hover_color: .Some(rgb(pal.on_surface))
-        pressed_color: .Some(rgb(pal.on_surface))
+        color: .Some(rgb(fg))
+        hover_color: .Some(rgb(fg))
+        pressed_color: .Some(rgb(fg))
         font: ui.Font { size_pt: 11.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 0.9, align: ui.TextAlign.Center }
         pad: ui.Insets.xy(4.0, 0.0)
         focus_for: id
@@ -1060,16 +1191,18 @@ fn ringtone_button(s: State, pal: Palette, ringtone: Ringtone, mut v: ui.View<Ms
 fn preview_button(pal: Palette, mut v: ui.View<Msg>) {
     let key = "ringtone-preview"
     let id = v.scope_id().child(key)
+    let bg = pal.btn_secondary_bg
+    let fg = pal.btn_secondary_text
     let accent_c = accent(pal, .Focus)
     let st = v.style(ui.Style {
-        bg: .None
-        hover_bg: .Some(rgb(pal.surface_high))
-        pressed_bg: .Some(rgb(pal.surface_highest))
+        bg: .Some(rgb(bg))
+        hover_bg: .Some(button_hover(bg, fg))
+        pressed_bg: .Some(button_pressed(bg, fg))
         border_w: 1.0
         border: .Some(accent_c)
-        color: .Some(accent_c)
-        hover_color: .Some(rgb(pal.on_surface))
-        pressed_color: .Some(rgb(pal.on_surface))
+        color: .Some(rgb(fg))
+        hover_color: .Some(rgb(fg))
+        pressed_color: .Some(rgb(fg))
         font: ui.Font { size_pt: 11.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 1.0, align: ui.TextAlign.Center }
         pad: ui.Insets.xy(8.0, 0.0)
         focus_for: id
@@ -1097,22 +1230,28 @@ fn settings_auto_card(s: State, pal: Palette, mut v: ui.View<Msg>) {
 fn auto_toggle_button(pal: Palette, on: bool, mut v: ui.View<Msg>) {
     let key = "auto-toggle"
     let id = v.scope_id().child(key)
-    let accent_c = accent(pal, .Focus)
-    let ink_on = on_accent(pal, .Focus)
-    let bg: Option<ui.Color> = if on { .Some(accent_c) } else { .None }
-    let hover_bg: Option<ui.Color> = if on { .Some(accent_hover(pal, .Focus)) } else { .Some(rgb(pal.surface_high)) }
-    let pressed_bg: Option<ui.Color> = if on { .Some(accent_pressed(pal, .Focus)) } else { .Some(rgb(pal.surface_highest)) }
-    let fg = if on { ink_on } else { rgb(pal.on_surface_variant) }
-    let hover_fg = if on { ink_on } else { rgb(pal.on_surface) }
+    let bg = if on { pal.btn_primary_bg } else { pal.btn_secondary_bg }
+    let fg = if on { pal.btn_primary_text } else { pal.btn_secondary_text }
+    let border_c = if on { accent(pal, .Focus) } else { rgb(pal.btn_secondary_border) }
+    let hover_bg = if on {
+        accent_hover(pal, .Focus)
+    } else {
+        button_hover(pal.btn_secondary_bg, pal.btn_secondary_text)
+    }
+    let pressed_bg = if on {
+        accent_pressed(pal, .Focus)
+    } else {
+        button_pressed(pal.btn_secondary_bg, pal.btn_secondary_text)
+    }
     let st = v.style(ui.Style {
-        bg
-        hover_bg
-        pressed_bg
+        bg: .Some(rgb(bg))
+        hover_bg: .Some(hover_bg)
+        pressed_bg: .Some(pressed_bg)
         border_w: 1.0
-        border: .Some(accent_c)
-        color: .Some(fg)
-        hover_color: .Some(hover_fg)
-        pressed_color: .Some(hover_fg)
+        border: .Some(border_c)
+        color: .Some(rgb(fg))
+        hover_color: .Some(rgb(fg))
+        pressed_color: .Some(rgb(fg))
         font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD, explicit_face: true, letter_spacing: 1.0, align: ui.TextAlign.Center }
         pad: ui.Insets.xy(16.0, 0.0)
         focus_for: id

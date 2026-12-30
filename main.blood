@@ -15,6 +15,25 @@ fn shell_on(mut s: Shell, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg
     on(mut s.state, move msg, move cmds)
 }
 
+/// Native surface mode for the app window: standard resizable macOS window with the
+/// minimum content size that keeps every view's controls legible and unclipped.
+pub fn window_surface_mode() -> ui.SurfaceMode {
+    ui.SurfaceMode.Standard {
+        min_w_pt: WINDOW_MIN_W
+        min_h_pt: WINDOW_MIN_H
+    }
+}
+
+/// Native window theme matching the persisted palette so system focus/IME details stay
+/// consistent with the app's explicit styles.
+pub fn window_theme(settings: Settings) -> ui.tokens.Theme {
+    if settings.theme == Theme.LightPaper {
+        ui.tokens.Theme.Light
+    } else {
+        ui.tokens.Theme.Dark
+    }
+}
+
 pub fn main() -> u8 {
     provide { ui.WindowHost, std.sys.Host, Effects.Live } {
         let sessions = Effects.load_log()
@@ -25,8 +44,8 @@ pub fn main() -> u8 {
             WINDOW_W,
             WINDOW_H,
             "POMO — Pomodoro Timer",
-            ui.tokens.Theme.Dark,
-            ui.SurfaceMode.Standard {},
+            window_theme(settings),
+            window_surface_mode(),
         )
         if !sh.is_open() { return 2u8 }
         defer sh.close()

@@ -941,3 +941,270 @@ test "banner text follows the upcoming phase and clears on the next click or key
         assert cur.banner_phase is .None && !cur.running
     }
 }
+
+// --- Contrast and responsive layout tests ----------------------------------
+
+/// The fifth root by Newton's method from above; exact enough for 8-bit colour.
+fn wcag_root5(a: f64) -> f64 {
+    if a <= 0.0 { 0.0 } else {
+        let r = 1.0
+        for i in 0..60 { r = r - (r * r * r * r * r - a) / (5.0 * r * r * r * r) }
+        r
+    }
+}
+
+/// The sRGB transfer curve `((x + 0.055) / 1.055) ^ 2.4` as `y² · (y²)^(1/5)`.
+fn wcag_linear(x: f64) -> f64 {
+    if x <= 0.04045 { x / 12.92 } else {
+        let y = (x + 0.055) / 1.055
+        y * y * wcag_root5(y * y)
+    }
+}
+
+fn wcag_channel(hex: u32, shift: u32) -> f64 {
+    wcag_linear(((hex >> shift) & 255u32).to_f64() / 255.0)
+}
+
+/// WCAG relative luminance of a packed `0xRRGGBB` colour.
+fn wcag_luminance(hex: u32) -> f64 {
+    0.2126 * wcag_channel(hex, 16u32) + 0.7152 * wcag_channel(hex, 8u32) + 0.0722 * wcag_channel(hex, 0u32)
+}
+
+/// WCAG contrast ratio between two packed `0xRRGGBB` colours.
+fn wcag_contrast(a: u32, b: u32) -> f64 {
+    let la = wcag_luminance(a)
+    let lb = wcag_luminance(b)
+    if la > lb { (la + 0.05) / (lb + 0.05) } else { (lb + 0.05) / (la + 0.05) }
+}
+
+test "design rule: every theme's button tokens meet WCAG AA contrast" {
+    for theme in themes() {
+        let pal = palette(theme)
+        // Explicit fill/ink pairs for every interactive control.
+        assert wcag_contrast(pal.btn_secondary_text, pal.btn_secondary_bg) >= 4.5
+        assert wcag_contrast(pal.stepper_text, pal.stepper_bg) >= 4.5
+        assert wcag_contrast(pal.btn_primary_text, pal.btn_primary_bg) >= 4.5
+        assert wcag_contrast(pal.tab_inactive_text, pal.tab_inactive_bg) >= 4.5
+        assert wcag_contrast(pal.tab_active_text, pal.tab_active_bg) >= 4.5
+        // Phase primary pairs and their hover fills keep the same contrast standard.
+        assert wcag_contrast(pal.focus_on, pal.focus) >= 4.5
+        assert wcag_contrast(pal.short_on, pal.short) >= 4.5
+        assert wcag_contrast(pal.long_on, pal.long) >= 4.5
+        assert wcag_contrast(pal.focus_on, pal.focus_hover) >= 4.5
+        assert wcag_contrast(pal.short_on, pal.short_hover) >= 4.5
+        assert wcag_contrast(pal.long_on, pal.long_hover) >= 4.5
+    }
+    // Light Paper buttons use the light paper field with dark ink and crisp dark borders;
+    // they never fall back to the dark UI theme defaults.
+    let paper = palette(.LightPaper)
+    assert paper.btn_secondary_bg == paper.field_bg
+    assert paper.stepper_bg == paper.field_bg
+    assert paper.tab_inactive_bg == paper.field_bg
+    assert paper.btn_secondary_border == paper.stepper_border
+    assert paper.btn_secondary_text == 0x1A1A1Au32
+    assert wcag_contrast(paper.btn_secondary_text, paper.btn_secondary_bg) >= 12.0
+    assert wcag_contrast(paper.tab_inactive_text, paper.tab_inactive_bg) >= 12.0
+    // Dark themes keep their elevated surface for secondary controls, distinct from the page.
+    let brutal = palette(.BrutalistDark)
+    assert brutal.btn_secondary_bg == brutal.surface_high
+    assert brutal.stepper_bg == brutal.surface_high
+    assert brutal.tab_inactive_bg == brutal.surface_low
+    assert brutal.btn_secondary_bg != brutal.surface
+}
+
+test "responsive layout fits from the 720pt minimum to wide windows without overlap" {
+    provide { Effects.Quiet } {
+        let sizes: [(f32, f32); 4] = [
+            (WINDOW_MIN_W, WINDOW_MIN_H),
+            (800.0, 640.0),
+            (960.0, 640.0),
+            (1440.0, 900.0),
+        ]
+        let w = open_scene()
+        let sh = ui.FakeShell {}
+        for i in 0..4u64 {
+            let (vw, vh) = sizes[i]
+            let side = if vw < 820.0 { 16.0 } else {
+                let balanced = (vw - CONTENT_MAX_W) / 2.0
+                if balanced > 24.0 { balanced } else { 24.0 }
+            }
+            let available = vw - 2.0 * side
+            let expected_w = if available < CONTENT_MAX_W { available } else { CONTENT_MAX_W }
+
+            // --- TIMER -----------------------------------------------------
+            let timer = State {
+                settings: Settings { auto_start: true, ..Settings {} }
+            }
+            w.input_with(mut timer, ui.Input.Resize { width: vw, height: vh }, test_draw, on)
+            let _ = w.step_with(timer.clone(), mut sh, ui.OutlineText {}, test_draw)
+            assert w.rect_of(root_id()) is .Some(_)
+
+            // Main column is centered with balanced outer gutters and an 896pt cap.
+            let .Some(content) = w.rect_of(timer_content_id()) else { assert false; return }
+            assert content.x > side - 1.0 && content.x < side + 1.0
+            assert content.w > expected_w - 1.0 && content.w < expected_w + 1.0
+            let right_gutter = vw - (content.x + content.w)
+            assert right_gutter > side - 1.0 && right_gutter < side + 1.0
+
+            // Header brand, phase tabs, and round tracker share one baseline row with no collisions.
+            let .Some(brand) = w.rect_of(root_id().child("header").child("header-row").child("brand")) else { assert false; return }
+            let .Some(tabs) = w.rect_of(root_id().child("header").child("header-row").child("tabs")) else { assert false; return }
+            let .Some(round) = w.rect_of(root_id().child("header").child("header-row").child("round")) else { assert false; return }
+            let brand_mid = brand.y + brand.h / 2.0
+            let tabs_mid = tabs.y + tabs.h / 2.0
+            let round_mid = round.y + round.h / 2.0
+            assert brand_mid > tabs_mid - 1.5 && brand_mid < tabs_mid + 1.5
+            assert round_mid > tabs_mid - 1.5 && round_mid < tabs_mid + 1.5
+            assert brand.x + brand.w <= tabs.x + 0.5
+            assert tabs.x + tabs.w <= round.x + 0.5
+            assert brand.x > side - 1.0 && round.x + round.w < vw - side + 1.0
+
+            // Timer panel and controls fit inside the content column.
+            let .Some(panel) = w.rect_of(timer_content_id().child("panel")) else { assert false; return }
+            let .Some(toggle) = w.rect_of(toggle_id()) else { assert false; return }
+            let .Some(reset) = w.rect_of(reset_id()) else { assert false; return }
+            let .Some(skip) = w.rect_of(skip_id()) else { assert false; return }
+            assert panel.x > content.x - 1.0 && panel.x + panel.w < content.x + content.w + 1.0
+            assert toggle.x < reset.x && reset.x < skip.x
+            assert toggle.x >= panel.x && skip.x + skip.w <= panel.x + panel.w + 1.0
+            assert panel.y + panel.h < vh
+
+            // Three phase cards stay side by side; labels, fields, and steppers do not collide.
+            let names = ["focus", "short", "long"]
+            for j in 0..3u64 {
+                let name = names[j]
+                let .Some(card) = w.rect_of(card_id(name)) else { assert false; return }
+                assert card.x >= content.x - 1.0 && card.x + card.w <= content.x + content.w + 1.0
+                assert card.y > panel.y + panel.h && card.y + card.h < vh
+                let .Some(label) = w.rect_of(card_id(name).child("top").child("id").child("label")) else { assert false; return }
+                let .Some(field) = w.rect_of(duration_id(name)) else { assert false; return }
+                assert label.x >= card.x && label.x + label.w <= field.x - 1.0
+                assert field.x + field.w <= card.x + card.w + 1.0
+                let .Some(dec) = w.rect_of(stepper_id(name, "dec")) else { assert false; return }
+                let .Some(mins) = w.rect_of(card_id(name).child("stepper").child("minutes")) else { assert false; return }
+                let .Some(inc) = w.rect_of(stepper_id(name, "inc")) else { assert false; return }
+                assert dec.x >= card.x && inc.x + inc.w <= card.x + card.w + 1.0
+                assert dec.x + dec.w <= mins.x + 0.5 && mins.x + mins.w <= inc.x + 0.5
+                assert dec.y > card.y + card.h - 48.0 && dec.y + dec.h < card.y + card.h
+                if j > 0u64 {
+                    let .Some(prev) = w.rect_of(card_id(names[j - 1u64])) else { assert false; return }
+                    assert prev.x + prev.w <= card.x
+                    assert prev.y == card.y
+                }
+            }
+
+            // --- STATS -----------------------------------------------------
+            let stats0 = stats_state()
+            let stats = State { view: View.Stats, ..stats0 }
+            w.input_with(mut stats, ui.Input.Resize { width: vw, height: vh }, test_draw, on)
+            let _ = w.step_with(stats.clone(), mut sh, ui.OutlineText {}, test_draw)
+            let .Some(sc) = w.rect_of(stats_id()) else { assert false; return }
+            assert sc.x > side - 1.0 && sc.x < side + 1.0
+            assert sc.w > expected_w - 1.0 && sc.w < expected_w + 1.0
+            let sk = ["sessions", "focus-time", "streak"]
+            for j in 0..3u64 {
+                let .Some(card) = w.rect_of(stat_card_id(sk[j])) else { assert false; return }
+                assert card.x >= sc.x - 1.0 && card.x + card.w <= sc.x + sc.w + 1.0
+                assert card.h > 110.0 && card.h < 114.0
+                let .Some(value) = w.rect_of(stat_card_id(sk[j]).child("value")) else { assert false; return }
+                assert value.x >= card.x && value.x + value.w <= card.x + card.w + 1.0
+                if j > 0u64 {
+                    let .Some(prev) = w.rect_of(stat_card_id(sk[j - 1u64])) else { assert false; return }
+                    assert prev.x + prev.w <= card.x
+                    assert prev.y == card.y
+                }
+            }
+            let .Some(log) = w.rect_of(stats_id().child("session-log")) else { assert false; return }
+            assert log.y > sc.y && log.x >= sc.x - 1.0 && log.x + log.w <= sc.x + sc.w + 1.0
+            assert log.y + log.h < vh
+            let .Some(last_row) = w.rect_of(session_row_id(4u64)) else { assert false; return }
+            assert last_row.x + last_row.w <= log.x + log.w + 1.0
+            assert last_row.y + last_row.h < log.y + log.h
+
+            // --- SETTINGS --------------------------------------------------
+            let settings = State { view: View.Settings, ..init() }
+            w.input_with(mut settings, ui.Input.Resize { width: vw, height: vh }, test_draw, on)
+            let _ = w.step_with(settings.clone(), mut sh, ui.OutlineText {}, test_draw)
+            let .Some(stc) = w.rect_of(settings_id()) else { assert false; return }
+            assert stc.x > side - 1.0 && stc.x < side + 1.0
+            assert stc.w > expected_w - 1.0 && stc.w < expected_w + 1.0
+
+            let tkeys = ["brutalist-dark", "tokyo-night", "monochrome", "light-paper"]
+            for j in 0..4u64 {
+                let .Some(tile) = w.rect_of(theme_id(tkeys[j])) else { assert false; return }
+                assert tile.x >= stc.x - 1.0 && tile.x + tile.w <= stc.x + stc.w + 1.0
+                let .Some(meta) = w.rect_of(theme_id(tkeys[j]).child("meta")) else { assert false; return }
+                assert meta.x >= tile.x && meta.x + meta.w <= tile.x + tile.w + 1.0
+                if j > 0u64 {
+                    let .Some(prev) = w.rect_of(theme_id(tkeys[j - 1u64])) else { assert false; return }
+                    assert prev.x + prev.w <= tile.x
+                    assert prev.y == tile.y
+                }
+            }
+
+            let rkeys = ["glass", "ping", "hero", "submarine", "basso", "mute"]
+            for j in 0..6u64 {
+                let .Some(btn) = w.rect_of(ringtone_id(rkeys[j])) else { assert false; return }
+                assert btn.w > 76.0 && btn.h > 34.0 && btn.h < 38.0
+                assert btn.x >= stc.x - 1.0
+                if j > 0u64 {
+                    let .Some(prev) = w.rect_of(ringtone_id(rkeys[j - 1u64])) else { assert false; return }
+                    assert prev.x + prev.w <= btn.x
+                    assert prev.y == btn.y
+                }
+            }
+            let .Some(preview) = w.rect_of(preview_id()) else { assert false; return }
+            let .Some(last_rt) = w.rect_of(ringtone_id("mute")) else { assert false; return }
+            assert last_rt.x + last_rt.w <= preview.x
+            assert preview.x + preview.w <= stc.x + stc.w + 1.0
+            assert preview.w > 111.0 && preview.w < 113.0
+
+            let .Some(auto_btn) = w.rect_of(auto_toggle_id()) else { assert false; return }
+            let .Some(auto_section) = w.rect_of(settings_id().child("section-auto")) else { assert false; return }
+            let .Some(auto_desc) = w.rect_of(settings_id().child("section-auto").child("auto-row").child("auto-copy").child("auto-desc")) else { assert false; return }
+            assert auto_btn.x + auto_btn.w <= auto_section.x + auto_section.w - 15.0
+            assert auto_btn.y >= auto_section.y && auto_btn.y + auto_btn.h <= auto_section.y + auto_section.h
+            assert auto_desc.x + auto_desc.w <= auto_btn.x - 1.0
+            assert auto_section.y + auto_section.h < vh
+
+            // Banner text fits between the shared gutters at every width.
+            let banner = State {
+                banner_phase: .Some(Phase.Focus)
+                flash_phase: .Some(Phase.Focus)
+                ..init()
+            }
+            w.input_with(mut banner, ui.Input.Resize { width: vw, height: vh }, test_draw, on)
+            let _ = w.step_with(banner.clone(), mut sh, ui.OutlineText {}, test_draw)
+            let .Some(msg) = w.rect_of(banner_id().child("alert-message")) else { assert false; return }
+            let .Some(dismiss) = w.rect_of(banner_id().child("alert-dismiss")) else { assert false; return }
+            assert msg.x >= side - 1.0 && dismiss.x + dismiss.w <= vw - side + 1.0
+            assert msg.x + msg.w <= dismiss.x - 1.0
+            let .Some(pr) = w.rect_of(timer_content_id().child("panel")) else { assert false; return }
+            assert pr.y + pr.h < vh
+        }
+    }
+}
+
+test "window surface enforces minimum content size and matches the persisted palette" {
+    let mode = window_surface_mode()
+    match mode {
+        .Standard { min_w_pt, min_h_pt, .. } => {
+            assert min_w_pt == WINDOW_MIN_W
+            assert min_h_pt == WINDOW_MIN_H
+            assert min_w_pt >= 720.0
+        }
+        _ => assert false
+    }
+    let light_ok = match window_theme(Settings { theme: .LightPaper, ..Settings {} }) {
+        ui.tokens.Theme.Light => true
+        _ => false
+    }
+    assert light_ok
+    for theme in [Theme.BrutalistDark, Theme.TokyoNight, Theme.Monochrome] {
+        let dark_ok = match window_theme(Settings { theme, ..Settings {} }) {
+            ui.tokens.Theme.Dark => true
+            _ => false
+        }
+        assert dark_ok
+    }
+}

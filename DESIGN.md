@@ -14,7 +14,7 @@ Stitch screen/file references for the v0.2.0 design:
 ## 1. Design principles
 
 1. **Strictly square geometry.** Every window, panel, card, button, input, tab, pip, indicator, and progress bar has **0px corner radius**. There are no circles, pills, capsules, or squircles anywhere. The app enforces this with a shared base style (`square_base()` = `radius 0.0`, `CornerShape.Sharp`) spread into every style, and a unit test pins it.
-2. **Themeable surface ramp.** `Brutalist Dark` (default) is a near-black neutral canvas (`#121316`) holding one raised timer panel and one status strip. Three additional palettes — `Tokyo Night`, `Monochrome`, and `Light Paper` — preserve the same token roles, contrast discipline, hairlines, and 0px geometry. A single phase accent at a time carries hierarchy.
+2. **Themeable surface ramp and explicit button tokens.** `Brutalist Dark` (default) is a near-black neutral canvas (`#121316`) holding one raised timer panel and one status strip. Three additional palettes — `Tokyo Night`, `Monochrome`, and `Light Paper` — preserve the same token roles, contrast discipline, hairlines, and 0px geometry. Every interactive control uses explicit semantic tokens (`btn_secondary_*`, `btn_primary_*`, `stepper_*`, `tab_inactive_*`, `tab_active_*`) rather than relying on the native window theme, so light and dark palettes always paint their own fill/ink pair with WCAG AA text contrast (≥4.5:1). Light Paper keeps paper fills with dark ink and crisp dark borders on inactive tabs, `RESET`, `SKIP PHASE`, and the `-`/`+` steppers, reserving accent fills with light ink for active and primary buttons. A single phase accent at a time carries hierarchy.
 3. **One accent per phase, per theme.** Focus is warm red/coral in the dark/color themes (white in Monochrome, brick in Light Paper), Short Break is teal, Long Break is periwinkle/blue. The accent drives the active phase tab, eyebrow dot, timer progress fill, primary button, active status-card border, filled round pips, and the completion banner fill.
 4. **Mono time, tracked labels.** Time is set in a monospace display face with tabular digits; all labels and buttons are uppercase, semibold, and letter-spaced.
 5. **Flat, bordered depth.** No drop shadows or gradients. Elevation is expressed only by surface tone and a 1px `outline-variant` border.
@@ -32,13 +32,13 @@ All values below are the Stitch "POMO" design-system tokens. They are implemente
 | `surface` / `background` | `#121316` | Window canvas, header background |
 | `surface-container-low` | `#1b1b1f` | Timer panel, status cards |
 | `surface-container` | `#1f1f23` | Unused directly (available step of the ramp) |
-| `surface-container-high` | `#292a2d` | Progress track, hover fill for outlined buttons and inactive tabs |
-| `surface-container-highest` / `surface-variant` | `#343538` | Pressed fill for outlined buttons and inactive tabs |
+| `surface-container-high` | `#292a2d` | Progress track and panel elevation |
+| `surface-container-highest` / `surface-variant` | `#343538` | Deepest raised neutral step |
 | `surface-bright` | `#38393c` | Unused directly |
 | `surface-container-lowest` | `#0d0e11` | Unused directly |
-| `on-surface` | `#e3e2e6` | Timer digits, wordmark, active card text, RESET label and hover text |
-| `on-surface-variant` | `#e3beb9` | Eyebrow, round label, inactive tabs, hint, muted SKIP PHASE label and inactive card text |
-| `outline-variant` | `#5b403d` | 1px borders: panel frame, header rule, tab frame and dividers, button outlines, inactive pips, progress track is `#292a2d` |
+| `on-surface` | `#e3e2e6` | Timer digits, wordmark, card labels/values, secondary and stepper button ink |
+| `on-surface-variant` | `#e3beb9` | Eyebrow, round label, hint row, inactive card text, muted section hints |
+| `outline-variant` | `#5b403d` | 1px structural borders: panel frame, header rule, band rules, inactive card borders, inactive pips |
 | `outline` | `#aa8984` | Available for stronger outlines (not needed on the canonical screen) |
 
 ### Phase accents
@@ -51,7 +51,7 @@ Each phase supplies a container fill, an on-container ink for text placed on tha
 | **Short Break** | `#1ba28b` | `#003028` | `#64dac1` | `secondary-container`, `on-secondary-container`, `secondary` |
 | **Long Break** | `#698afc` | `#002171` | `#b6c4ff` | `tertiary-container`, `on-tertiary-container`, `tertiary` |
 
-Pressed primary fill is derived by mixing the accent 25% toward its on-accent ink (the accent is not allowed to jump hue when pressed).
+Pressed primary fill is derived by mixing the accent 25% toward its on-accent ink in dark themes, or 20% toward black in Light Paper so light on-accent ink keeps its contrast. Hover fills use the per-phase hover token; every base and hover pair is pinned at ≥4.5:1 contrast by a unit test.
 
 ### Theme palettes (v0.2.0)
 
@@ -69,7 +69,20 @@ Every theme supplies the same token roles (`Palette` in `view.blood`) so all vie
 | **Brutalist Dark** | Focus / Short Break / Long Break | `#fd5746` / `#1ba28b` / `#698afc` | `#5c0001` / `#003028` / `#002171` | `#ffb4a9` / `#64dac1` / `#b6c4ff` |
 | **Tokyo Night** | Focus / Short Break / Long Break | `#f7768e` / `#73daca` / `#7aa2f7` | `#3a0d16` / `#06302c` / `#101d42` | `#ff9db0` / `#9be8e0` / `#a8c0ff` |
 | **Monochrome** | Focus / Short Break / Long Break | `#f2f2f2` / `#d0d0d0` / `#a8a8a8` | `#000000` / `#000000` / `#000000` | `#ffffff` / `#e6e6e6` / `#c4c4c4` |
-| **Light Paper** | Focus / Short Break / Long Break | `#b83a26` / `#2f6f5e` / `#2f5aa8` | `#fff8f4` / `#f2fbf7` / `#f4f7ff` | `#d96a57` / `#4b8c7a` / `#567fd0` |
+| **Light Paper** | Focus / Short Break / Long Break | `#b83a26` / `#2f6f5e` / `#2f5aa8` | `#fff8f4` / `#f2fbf7` / `#f4f7ff` | `#9a2f1e` / `#245a4c` / `#254a8e` |
+
+### Semantic button tokens
+
+Every theme also defines explicit button tokens so no control depends on the host window theme (Blood `ui` would otherwise fall back to its dark defaults when `Style.bg` is `.None`). Flat-button hover/pressed fills are derived by mixing the button's fill 12%/24% toward its own text ink; the ink stays unchanged. All fill/ink pairs below meet WCAG AA (≥4.5:1).
+
+| Theme | `btn_secondary_bg` / `text` / `border` | `btn_primary_bg` / `text` | `stepper_bg` / `text` / `border` | `tab_inactive_bg` / `text` | `tab_active_bg` / `text` |
+|---|---|---|---|---|---|
+| **Brutalist Dark** | `#292a2d` / `#e3e2e6` / `#5b403d` | `#fd5746` / `#5c0001` | `#292a2d` / `#e3e2e6` / `#5b403d` | `#1b1b1f` / `#e3e2e6` | `#fd5746` / `#5c0001` |
+| **Tokyo Night** | `#2f3549` / `#c0caf5` / `#414868` | `#f7768e` / `#3a0d16` | `#2f3549` / `#c0caf5` / `#414868` | `#24283b` / `#c0caf5` | `#f7768e` / `#3a0d16` |
+| **Monochrome** | `#242424` / `#f5f5f5` / `#8a8a8a` | `#f2f2f2` / `#000000` | `#242424` / `#f5f5f5` / `#8a8a8a` | `#242424` / `#f5f5f5` | `#f2f2f2` / `#000000` |
+| **Light Paper** | `#fbf9f4` / `#1a1a1a` / `#524c40` | `#b83a26` / `#fff8f4` | `#fbf9f4` / `#1a1a1a` / `#524c40` | `#fbf9f4` / `#1a1a1a` | `#b83a26` / `#fff8f4` |
+
+Light Paper's inactive tabs, `RESET`, `SKIP PHASE`, `CLEAR LOG`, inactive ringtone buttons, `AUTO: OFF`, and `-`/`+` steppers all match the `25:00` duration field's light paper fill, dark ink, and crisp dark border. Accent fills with light on-accent ink are reserved for active/primary controls: the active phase/view tab, `START`/`PAUSE`, the selected ringtone, `AUTO: ON`, and the completion banner.
 
 Theme swatch previews show five equal sharp bands drawn from the palette tokens: Brutalist Dark (`#121316`, `#1b1b1f`, `#fd5746`, `#1ba28b`, `#698afc`), Tokyo Night (`#1a1b26`, `#24283b`, `#f7768e`, `#73daca`, `#7aa2f7`), Monochrome (`#080808`, `#141414`, `#f2f2f2`, `#d0d0d0`, `#a8a8a8`), and Light Paper (`#f4f1ea`, `#e8e2d4`, `#b83a26`, `#2f6f5e`, `#2f5aa8`).
 
@@ -115,20 +128,23 @@ Stitch spacing tokens: `space-xs` 4px, `space-sm` 8px, `space-md` / `gutter` 16p
 | `space-sm` | 8 | Eyebrow gap, top padding above the button row |
 | — | 10 | Gap between status-card dot and label |
 | — | 12 | Header padding block, brand gap, controls gap, round tracker gap |
-| `space-md` / `gutter` | 16 | Tab padding (inline), status-card padding, strip gap, outer page gutter |
-| `space-lg` / `margin` | 24 | Header padding inline, main padding inline, main and panel stack gaps |
+| `space-md` / `gutter` | 16 | Tab padding (inline), status-card padding, strip gap, compact outer page gutter (<820pt wide) |
+| `space-lg` / `margin` | 24 | Minimum outer page gutter at ≥820pt, main and panel stack gaps |
 | `space-xl` | 32 | Main padding block, timer panel padding, primary button inline padding |
 
-### Window and page geometry (960 × 640 logical points)
+### Window and page geometry (default 960 × 640 logical points)
 
-- **Root**: vertical column, fills the 960×640 window, background `surface` (`#121316`).
-- **Header**: full width, `surface`, 1px bottom rule in `outline-variant`. Inline padding 24; block padding is 28 top + 12 bottom. Content is a single row with `space-between`: brand (left) · phase tabs (center) · round tracker (right).
+The window is resizable with a **minimum content size of 720×640pt** (`SurfaceMode.Standard { min_w_pt: 720.0, min_h_pt: 640.0 }`) and a default size of 960×640pt. The native window theme matches the persisted palette (`ui.tokens.Theme.Light` for Light Paper, `Dark` otherwise).
+
+- **Responsive gutter**: the content column is capped at **896pt** and centered. `page_side(width)` returns 16pt below 820pt width, otherwise `max(24, (width − 896) / 2)`. On wide monitors the gutter grows evenly so the 896pt column stays centered with balanced left/right padding (at 960pt it is 32pt; at 1440pt it is 272pt); at the 720pt minimum the 16pt gutter keeps the three phase cards and the seven-column ringtone row legible without overlap or clipping. Header, banner, view-switcher bar, and all three main views share this gutter so their left/right edges align.
+- **Root**: vertical column, fills the window, background `surface` (`#121316`).
+- **Header**: full width, `surface`, 1px bottom rule in `outline-variant`. Inline padding = shared page gutter; block padding is 28 top + 12 bottom. Content is a single row with `space-between`, vertically centered on one baseline: brand (left) · phase tabs (center, Timer view only) · round tracker (right).
   - The 28pt top pad is the native titlebar allowance: `ui.run` opens a standard macOS window with a transparent hidden titlebar and the traffic-light controls overlaid at top-left. The strip keeps the header interactive content clear of them.
-- **Completion alert banner** (conditional): full-width, 40pt tall, 0px radius, directly below the header and above the view switcher band. Fill = the **upcoming phase's** accent from the active theme; ink = that phase's on-accent token. Inline padding 24, content `space-between`: left uppercase message (label-lg 13pt semibold, tracking 1.04), right `CLICK TO DISMISS` hint (label-sm 11pt semibold, tracking 1.1). No border or shadow; edges touch the window sides. Clicking anywhere on the banner dismisses it.
-- **View switcher band**: full-width `surface` band under the header rule (or under the alert banner when visible), bottom 1px `outline-variant` rule. Centered square segmented control (`TIMER` | `STATS` | `SETTINGS`), 1px `outline-variant` frame, 1px dividers, each tab padding 24×8 and 32pt interior height (`34pt` frame, same as the phase tabs). Active view: focus accent fill from the active theme with on-focus ink; inactive: transparent, `on-surface-variant` ink, hover `surface-container-high`, pressed `surface-container-highest`. Clicking a tab selects that view; `Tab` cycles through the three views and `H` jumps to Stats.
-- **Timer main**: fills remaining height, contents centered both axes, inline padding 24; block padding 32 and 24pt panel-to-strip gap normally, tightened to 10pt block padding and 14pt gap while the 40pt completion banner is visible so the whole stack still fits inside 640pt. The content column is capped at **896pt** (`max-w-4xl`).
-- **Stats main**: fills remaining height, contents top-aligned, inline padding 24, top 20 / bottom 16. The content column is capped at **896pt**, with 16pt gap between the summary card row and the session log panel.
-- **Settings main**: fills remaining height, contents top-aligned, inline padding 24, top 16 / bottom 12. The content column is capped at **896pt**, with a 12pt vertical gap between three stacked square cards (theme, ringtone, auto-start).
+- **Completion alert banner** (conditional): full-width, 40pt tall, 0px radius, directly below the header and above the view switcher band. Fill = the **upcoming phase's** accent from the active theme; ink = that phase's on-accent token. Inline padding = shared page gutter, content `space-between`: left uppercase message (label-lg 13pt semibold, tracking 1.04), right `CLICK TO DISMISS` hint (label-sm 11pt semibold, tracking 1.1). No border or shadow; edges touch the window sides. Clicking anywhere on the banner dismisses it.
+- **View switcher band**: full-width `surface` band under the header rule (or under the alert banner when visible), bottom 1px `outline-variant` rule. Centered square segmented control (`TIMER` | `STATS` | `SETTINGS`), 1px `btn_secondary_border` frame, 1px dividers, each tab padding 24×8 and 32pt interior height (`34pt` frame, same as the phase tabs). Active view: `tab_active_bg` fill with `tab_active_text` ink (focus accent / on-focus); inactive: explicit `tab_inactive_bg` fill with `tab_inactive_text` ink (never a transparent fallback); hover/pressed mix the inactive fill 12%/24% toward its ink. Clicking a tab selects that view; `Tab` cycles through the three views and `H` jumps to Stats.
+- **Timer main**: fills remaining height, contents centered both axes, inline padding = shared page gutter; block padding 32 and 24pt panel-to-strip gap normally, tightened to 10pt block padding and 14pt gap while the 40pt completion banner is visible so the whole stack still fits inside 640pt. The content column is capped at **896pt** (`max-w-4xl`).
+- **Stats main**: fills remaining height, contents top-aligned, inline padding = shared page gutter, top 20 / bottom 16. The content column is capped at **896pt**, with 16pt gap between the summary card row and the session log panel.
+- **Settings main**: fills remaining height, contents top-aligned, inline padding = shared page gutter, top 16 / bottom 12. The content column is capped at **896pt**, with a 12pt vertical gap between three stacked square cards (theme, ringtone, auto-start).
 - **Timer panel**: fills the 896pt content width, hugs content, background `surface-container-low`, 1px `outline-variant` border, 32pt padding, children centered horizontally, 24pt vertical gap.
 - **Status strip**: 3 equal columns (`1fr 1fr 1fr`), 16pt gap, same 896pt width.
 
@@ -141,9 +157,9 @@ Stitch spacing tokens: `space-xs` 4px, `space-sm` 8px, `space-md` / `gutter` 16p
 | Brand mark | 32×32 pomegranate logo (`assets/pomo-logo.png`; embedded 64×64 RGBA raster in `logo_data.blood`), centered vertically, 0px radius |
 | Wordmark | `POMO`, headline-sm 18pt semibold, `on-surface`, tracking 1.8pt |
 | Brand gap | 12pt, vertically centered |
-| Phase tabs | 3 buttons in a 1px `outline-variant` square frame; 1px dividers between them; each tab padding 16×8, label-lg 13pt semibold, 0px radius, height 34pt (32pt interior) |
-| Active tab | Accent fill, on-accent ink (`#5c0001` / `#003028` / `#002171`) |
-| Inactive tab | Transparent, `on-surface-variant` ink; hover: `surface-container-high` fill, `on-surface` ink; pressed: `surface-container-highest` |
+| Phase tabs | 3 buttons in a 1px `btn_secondary_border` square frame; 1px dividers between them; each tab padding 16×8, label-lg 13pt semibold, 0px radius, height 34pt (32pt interior) |
+| Active tab | Phase primary fill (`btn_primary_bg` for Focus, phase accent for breaks) and its on-accent ink |
+| Inactive tab | Explicit `tab_inactive_bg` fill with `tab_inactive_text` ink; hover/pressed mix the fill 12%/24% toward its ink |
 | Round label | `ROUND {n} / 4`, label-lg 13pt semibold, `on-surface-variant`, tracking 1.04pt |
 | Round pips | 4 × 10×10 squares, 6pt gap; completed/current pip filled with the phase accent; remaining pips transparent with 1px `outline-variant` border |
 | Auto-start indicator | Optional `AUTO` text label-sm 11pt semibold, current phase accent, tracking 1.1pt, placed immediately left of the round label when auto-start is ON (hidden when OFF); no pill or background |
@@ -167,18 +183,18 @@ All button labels are label-lg (13pt semibold, tracking 1.04pt, centered, upperc
 
 | Priority | Button | Fill | Border | Ink | Hover | Pressed | Padding |
 |---|---|---|---|---|---|---|---|
-| Primary | **START** / **PAUSE** | Phase accent | none | On-accent (`#5c0001` / `#003028` / `#002171`) | Phase hover token (`#ffb4a9` / `#64dac1` / `#b6c4ff`) | Accent mixed 25% toward on-accent | 32×12 |
-| Secondary | **RESET** | Transparent | 1px `outline-variant` | `on-surface` | `surface-container-high` fill, `on-surface` ink | `surface-container-highest` | 24×12 |
-| Tertiary | **SKIP PHASE** | Transparent | 1px `outline-variant` | `on-surface-variant` | `surface-container-high` fill, `on-surface` ink | `surface-container-highest`, `on-surface` ink | 24×12 |
+| Primary | **START** / **PAUSE** | Phase primary (`btn_primary_bg` for Focus, phase accent for breaks) | none | `btn_primary_text` / phase on-accent | Phase hover token (`focus_hover` / `short_hover` / `long_hover`) | Accent mixed 25% toward on-accent (20% toward black in Light Paper) | 32×12 |
+| Secondary | **RESET** | `btn_secondary_bg` | 1px `btn_secondary_border` | `btn_secondary_text` | Fill mixed 12% toward ink | Fill mixed 24% toward ink | 24×12 |
+| Tertiary | **SKIP PHASE** | `btn_secondary_bg` | 1px `btn_secondary_border` | `btn_secondary_text` | Fill mixed 12% toward ink | Fill mixed 24% toward ink | 24×12 |
 
-Only one control is accented at a time: the primary action. RESET and SKIP PHASE stay flat and transparent so they recede against the panel.
+Only one control is accented at a time: the primary action. RESET and SKIP PHASE use the elevated secondary token pair so they recede against the panel while always keeping explicit high-contrast fill, ink, and border in every theme (in Light Paper: paper `#fbf9f4` fill, `#1a1a1a` ink, `#524c40` border).
 
 ### Bottom status strip (interactive duration cards)
 
 Three equal 0px-radius cards, background `surface-container-low`, 16pt padding, 12pt vertical gap between two rows:
 
-- **Top row**: left group = 10×10 accent dot (phase color, always phase-specific regardless of active state) + 10pt gap + phase name (`FOCUS`, `SHORT BREAK`, `LONG BREAK`) in label-lg 13pt semibold; right = compact 72×28 editable `MM:SS` field (`25:00`, `05:00`, `15:00`) in mono-time 14pt monospace, tabular digits, `surface` fill, 1px `outline-variant` hairline border, 0px radius, and a phase-accent focus border/caret. Edit applies on Enter or blur; invalid text reverts to the previous valid `MM:SS`.
-- **Stepper row** (right-aligned, 8pt gap): 28×28 square `-` button · `{n} MIN` label in mono-time 14pt tabular digits · 28×28 square `+` button. Each click changes that phase's duration by 1 minute (60 seconds) within bounds. Stepper buttons are transparent with a 1px `outline-variant` border, `on-surface` glyph, hover `surface-container-high`, pressed `surface-container-highest`, 0px radius, and keyboard focus ring.
+- **Top row**: left group = 10×10 accent dot (phase color, always phase-specific regardless of active state) + 10pt gap + phase name (`FOCUS`, `SHORT BREAK`, `LONG BREAK`) in label-lg 13pt semibold; right = compact 72×28 editable `MM:SS` field (`25:00`, `05:00`, `15:00`) in mono-time 14pt monospace, tabular digits, `field_bg` fill, 1px `btn_secondary_border` hairline border, 0px radius, and a phase-accent focus border/caret. Edit applies on Enter or blur; invalid text reverts to the previous valid `MM:SS`.
+- **Stepper row** (right-aligned, 8pt gap): 28×28 square `-` button · `{n} MIN` label in mono-time 14pt tabular digits · 28×28 square `+` button. Each click changes that phase's duration by 1 minute (60 seconds) within bounds. Stepper buttons use the `stepper_bg` / `stepper_text` / `stepper_border` tokens (matching the `25:00` field: light paper fill with dark ink and crisp dark border in Light Paper), hover/pressed mixing the fill 12%/24% toward its ink, 0px radius, and keyboard focus ring.
 - **Bounds**: Focus `00:10..=120:00`; Short Break and Long Break `00:10..=60:00`. Editable values clamp to these bounds; invalid text reverts. Committed values are stored as total seconds.
 - **Active card**: 1px border in that phase's accent; label and time in `on-surface`.
 - **Inactive card**: 1px border in `outline-variant`; label and time in `on-surface-variant`.
@@ -191,8 +207,8 @@ Three equal 0px-radius cards, background `surface-container-low`, 16pt padding, 
   2. Teal square (`#1ba28b`) + `FOCUSED TODAY` → total focus minutes today formatted like `1h 40m` (`25m` under an hour; `2h`/`2h 30m` otherwise).
   3. Blue square (`#698afc`) + `DAY STREAK` → current consecutive-day streak as `{n} DAYS` (`1 DAY` singular), with a right-aligned 11pt footer `TODAY: ACTIVE` when today has a completed Focus session, else `TODAY: PENDING`.
 - **Session log panel**: fills the 896pt content width, `surface-container-low`, 1px `outline-variant` border, 20pt padding, 0px radius.
-  - Header row: left title `RECENT SESSIONS` (label-lg 13pt semibold `on-surface`); right group = muted `TODAY` label-sm + outlined `CLEAR LOG` button (28pt tall, inline padding 12, 1px `outline-variant`, transparent fill, `on-surface-variant` ink, hover `surface-container-high`/`on-surface`, 0px radius).
-  - `CLEAR LOG` is two-click: the first click arms confirmation, changes the label to `CONFIRM CLEAR?` and switches the border/ink to the coral accent; a second click clears the persisted log. Any other user interaction or leaving the Stats view disarms it. Clicking when the log is empty does nothing.
+  - Header row: left title `RECENT SESSIONS` (label-lg 13pt semibold `on-surface`); right group = muted `TODAY` label-sm + outlined `CLEAR LOG` button (28pt tall, inline padding 12, `btn_secondary_bg` fill, `btn_secondary_text` ink, 1px `btn_secondary_border`, hover/pressed mixed toward ink, 0px radius).
+  - `CLEAR LOG` is two-click: the first click arms confirmation, changes the label to `CONFIRM CLEAR?` and switches the 2px border to the coral accent while keeping the secondary ink; a second click clears the persisted log. Any other user interaction or leaving the Stats view disarms it. Clicking when the log is empty does nothing.
   - Rows: newest first, up to the five most recent completed sessions, separated by 1pt `outline-variant` rules. Each row is `space-between` with left group = `HH:MM` 24-hour local time (mono-time 14pt `on-surface`) + 10×10 phase accent square + phase label (`FOCUS` etc., label-lg `on-surface-variant`); right group = `{n} MIN` duration (mono-time 14pt `on-surface`) + date tag (`TODAY` when the session is from today, otherwise `MMM DD`, label-sm `on-surface-variant`).
   - Empty state: a single muted label `NO COMPLETED SESSIONS YET` in place of rows.
 - **Day/date rules**: a completed Focus session records the local calendar day (`day` number from epoch), local minute of day, phase type (`Focus`), and duration in minutes. Today's session count and focused total filter by `day == today`. Current streak counts consecutive distinct days with at least one Focus session, ending today when today is active, or ending yesterday when today has no session yet (a streak is not broken until the day ends).
@@ -204,15 +220,15 @@ All three cards share: `surface-container-low` fill, 1px `outline-variant` borde
 - **Theme card (`THEME` / `PALETTE APPLIES TO EVERY VIEW`)**:
   - Four equal `1fr` tiles in one row with 12pt gaps: `BRUTALIST DARK`, `TOKYO NIGHT`, `MONOCHROME`, `LIGHT PAPER`.
   - Each tile is a square clickable card with 10pt padding and 8pt gap: a 28pt-tall clipped swatch strip split into five equal sharp bands (theme swatches above), and a meta row with the uppercase 11pt semibold name (tracking 0.8pt) on the left and a 10pt semibold tracking-0.8pt state tag on the right.
-  - Active tile: 2px border in the active theme's focus accent, `surface-container-high` fill, `ACTIVE` tag in the focus accent. Inactive tile: 1px `outline-variant` border, `field_bg` fill, muted `USE` tag. Hover `surface-container-high`, pressed `surface-container-highest`. Clicking anywhere on the tile selects that theme immediately across every view and persists it.
+  - Active tile: 2px border in the active theme's focus accent, `btn_secondary_bg` fill, `ACTIVE` tag in the focus accent. Inactive tile: 1px `btn_secondary_border` border, `surface` fill, muted `USE` tag. Hover/pressed use the secondary fill mixed 12%/24% toward its ink. The five-band swatch has a 1px `btn_secondary_border` frame. Clicking anywhere on the tile selects that theme immediately across every view and persists it.
 - **Notification ringtone card (`NOTIFICATION RINGTONE` / `PLAYS ON PHASE COMPLETION`)**:
   - One row: six equal `1fr` selectable buttons (`GLASS`, `PING`, `HERO`, `SUBMARINE`, `BASSO`, `MUTE`) followed by a fixed 112pt `PREVIEW` button, 8pt gaps, all 36pt tall, 0px radius.
-  - Ringtone button labels are 11pt semibold, tracking 0.9pt, centered. Active selection: 2px focus-accent border, `surface-container-high` fill, `on-surface` ink. Inactive: 1px `outline-variant`, transparent fill, `on-surface-variant` ink; hover `surface-container-high`/`on-surface`; pressed `surface-container-highest`.
-  - `PREVIEW` is outlined in the focus accent with focus-accent ink, 11pt semibold tracking 1.0pt, hover `surface-container-high`/`on-surface`, pressed `surface-container-highest`; it plays the currently selected ringtone immediately without changing the selection. `MUTE` is silent.
+  - Ringtone button labels are 11pt semibold, tracking 0.9pt, centered. Active selection: 2px focus-accent border, `btn_primary_bg` fill, `btn_primary_text` ink. Inactive: 1px `btn_secondary_border`, `btn_secondary_bg` fill, `btn_secondary_text` ink; hover/pressed mix the fill 12%/24% toward its ink.
+  - `PREVIEW` uses the secondary button fill/ink with a 1px focus-accent border, 11pt semibold tracking 1.0pt, hover/pressed mixed toward its ink; it plays the currently selected ringtone immediately without changing the selection. `MUTE` is silent.
   - Ringtone choices map to macOS system sounds under `/System/Library/Sounds/`: Glass `Glass.aiff`, Ping `Ping.aiff`, Hero `Hero.aiff`, Submarine `Submarine.aiff`, Basso `Basso.aiff`; Mute has no sound path.
 - **Auto-start card (`AUTO-START`)**:
   - Single row: left column with 13pt semibold `AUTO-START` title and 11pt `WHEN ON, COMPLETING A PHASE STARTS THE NEXT COUNTDOWN` helper in `on-surface-variant`; right-aligned 132×36 square toggle button.
-  - Toggle label is `AUTO: OFF` when off and `AUTO: ON` when on (12pt semibold, tracking 1.0pt). Border is 1px focus accent. ON: focus-accent fill with on-focus ink. OFF: transparent fill with `on-surface-variant` ink. Hover uses focus-hover when ON and `surface-container-high` when OFF; pressed uses the pressed fill. Clicking flips the setting immediately and persists it.
+  - Toggle label is `AUTO: OFF` when off and `AUTO: ON` when on (12pt semibold, tracking 1.0pt). ON: `btn_primary_bg` fill with `btn_primary_text` ink and 1px focus-accent border; hover uses the focus hover token, pressed the focus pressed fill. OFF: `btn_secondary_bg` fill with `btn_secondary_text` ink and 1px `btn_secondary_border`; hover/pressed mix the fill 12%/24% toward its ink. Clicking flips the setting immediately and persists it.
 
 ## 6. Phase states
 
@@ -239,7 +255,7 @@ All three screens in Stitch use the same layout; only the accent tokens, the eye
 - **Settings actions** (`SetTheme`, `SetRingtone`, `ToggleAutoStart`, `PreviewRingtone`): theme, ringtone, and auto-start changes update `state.settings`, clear transient flash/banner/confirmation state, and persist via `Effects.save_settings`. `PreviewRingtone` requests an immediate background playback of the current selection (`Mute` is a no-op).
 - **Clear log** (`ClearLog`): first click arms `clear_armed` (button shows `CONFIRM CLEAR?`), second click empties the session list and persists the empty log. Any other interaction or view change disarms it.
 - **Keyboard**: `Space` toggles start/pause; `R` resets; `S` skips; `H` jumps to Stats; `Tab` cycles Timer → Stats → Settings → Timer. Bindings match modifiers exactly, so `Shift+R`, `Shift+S`, and `Shift+H` are bound separately alongside unmodified lowercase keys.
-- **Hover/pressed feedback**: color-only (surface step changes and ink change); no size, radius, or shadow animation.
+- **Hover/pressed feedback**: color-only (explicit token fill mixes); no size, radius, or shadow animation.
 
 ## 7b. Persistence and effects boundary
 
@@ -251,14 +267,14 @@ All three screens in Stitch use the same layout; only the accent tokens, the eye
 
 ## 8. Native window notes and deviations from Stitch
 
-- **Window chrome**: `main.blood` opens a standard `SurfaceMode.Standard` macOS window (960×640) with a transparent full-size content view and hidden title, so the app paints edge-to-edge, uploads the embedded pomegranate logo as the header brand image, and runs the event loop through `Window.run_with`. The native traffic-light buttons overlay the top-left corner; the header reserves a 28pt top strip for them. A truly borderless window is not available through `ui`; `SurfaceMode.FloatingPanel`/`OverlayHud` exist in `ui.app.Runner` but are non-key panels without normal window dragging, so they are intentionally not used. The reserved strip is the only layout deviation from the Stitch canvas.
+- **Window chrome**: `main.blood` opens a standard `SurfaceMode.Standard` macOS window (default 960×640, minimum 720×640 via `min_w_pt`/`min_h_pt`) with a transparent full-size content view and hidden title, so the app paints edge-to-edge, uploads the embedded pomegranate logo as the header brand image, and runs the event loop through `Window.run_with`. The window's native theme matches the persisted palette (`Light` for Light Paper, `Dark` otherwise). The native traffic-light buttons overlay the top-left corner; the header reserves a 28pt top strip for them. A truly borderless window is not available through `ui`; `SurfaceMode.FloatingPanel`/`OverlayHud` exist in `ui.app.Runner` but are non-key panels without normal window dragging, so they are intentionally not used. The reserved strip is the only layout deviation from the Stitch canvas.
 - **Logo and macOS bundle**: the attached pomegranate artwork is the app's brand mark. `assets/pomo-logo.png` is the source; `assets/AppIcon-1024.png` is the square transparent master used to generate `AppIcon.icns`. `scripts/package-macos.sh` builds the release binary (`blood build --release`), assembles `dist/Pomo.app` (bundle id `com.lordmodh.pomo`, version `0.2.0`, minimum macOS 15.0, executable `pomo`), ad-hoc signs it, and wraps it into `dist/Pomo-macOS-arm64.dmg` and `dist/Pomo-macOS-arm64.zip`. The DMG also includes an `/Applications` symlink for drag-to-install. `Casks/pomo.rb` points Homebrew at the `v0.2.0` DMG with its SHA-256.
 - **Fonts**: native system faces stand in for JetBrains Mono, Space Grotesk, and Inter (see §3). Sizes, weights, tracking, casing, and tabular digits match.
 - **Hover/pressed states**: Stitch shows hover styling and a focus ring; the native app implements hover and pressed fills/ink from the same tokens and lets `ui` draw its focus indicator. No visible outline is added to idle controls.
-- **Resizing**: the default window is the designed 960×640. The layout is responsive in width (panel, strip, stats cards, and log stay capped at 896pt and centered); the 448×6 progress bar keeps its designed width and is centered within the panel.
+- **Resizing**: the default window is the designed 960×640 and the minimum is 720×640. The layout is responsive in width: the panel, strip, stats cards, settings cards, and log stay capped at 896pt and centered while the shared `page_side` gutter tightens to 16pt on compact windows and grows symmetrically on wide monitors. The header brand, phase tabs, and round tracker stay aligned on one vertical baseline without collisions, and the 448×6 progress bar keeps its designed width inside the centered panel. Headless tests cover 720×640, 800×640, 960×640, and 1440×900 across Timer, Stats, Settings, and the completion banner.
 - **Stitch Stats/Settings header**: the generated Stats and Settings screens kept the phase tabs in the header; the native app hides phase tabs outside the Timer view so they remain part of the Timer view only, while the round tracker (and optional `AUTO` indicator) stays in the header. The `TIMER | STATS | SETTINGS` band matches the updated Stitch timer screen and is shown on all views.
 - **Completion banner**: the Stitch timer variant shows the banner directly below the header above the view switcher; the native app implements it as a 40pt full-width row that appears only after a completion. `AUTO` appears as a compact text indicator beside the round tracker only when auto-start is enabled.
-- **Session list length**: the Stats log shows the five most recent completed sessions to fit the fixed 960×640 window without scrolling; the full history remains in the state and JSON file and drives all-time day/streak calculations.
+- **Session list length**: the Stats log shows the five most recent completed sessions to fit the 720×640 minimum window without scrolling; the full history remains in the state and JSON file and drives all-time day/streak calculations.
 
 ## 9. Implementation map
 
@@ -268,9 +284,9 @@ All three screens in Stitch use the same layout; only the accent tokens, the eye
 | `effects.blood` | Isolated side-effect service (`Effects.Live` JSON log + settings persistence, ringtone preview, alert playback/notification; `Effects.Quiet` test layer) |
 | `view.blood` | Theme palettes, design tokens, layout, components, settings view, completion banner, shortcuts, tick scheduling, flash timer, and effects glue (`draw`, `on`) |
 | `logo_data.blood` | Embedded 64×64 RGBA raster of `assets/pomo-logo.png` (zlib + hex) decoded by `logo_rgba` for the header brand image |
-| `main.blood` | Provides host services + `Effects.Live`, loads the log and settings, uploads the logo, and runs the native 960×640 window via `ui.Window.open` + `Window.run_with` |
+| `main.blood` | Provides host services + `Effects.Live`, loads the log and settings, uploads the logo, and runs the native 960×640 window (minimum 720×640, theme matched to the palette) via `ui.Window.open` + `Window.run_with` |
 | `state_tests.blood` | Deterministic state-machine, stepper/clamp, log/totals/streak, view, theme/ringtone/settings, auto-start, banner, and alert tests |
-| `app_tests.blood` | Headless `ui` tests: logo raster, draw at 960×640, geometry, clicks, steppers, view switcher/cycle, Settings controls, themes, banner, keyboard, redraws, alert/auto-start scheduling |
+| `app_tests.blood` | Headless `ui` tests: logo raster, draw at 960×640, geometry, clicks, steppers, view switcher/cycle, Settings controls, themes, banner, keyboard, redraws, alert/auto-start scheduling, WCAG button-token contrast, window minimum/theme, and responsive layout at 720/800/960/1440pt |
 | `effects_tests.blood` | Session-log and settings JSON envelope round-trip, live settings persistence, and corrupt-file recovery tests |
 | `assets/pomo-logo.png`, `assets/AppIcon-1024.png` | Source pomegranate logo and square 1024px transparent app-icon master |
 | `scripts/package-macos.sh` | Builds release binary, assembles/signs `dist/Pomo.app` with `Info.plist` + `AppIcon.icns`, creates `.dmg` and `.zip` |

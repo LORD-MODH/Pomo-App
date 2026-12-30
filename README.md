@@ -16,10 +16,10 @@ POMO is a native desktop Pomodoro timer for macOS, written in [Blood](https://bl
 - **Completion alert banner** — At `00:00` a sharp, full-width banner appears directly below the header in the upcoming phase's accent (`FOCUS COMPLETE — SHORT BREAK READY`, `FOCUS COMPLETE — LONG BREAK READY`, or `BREAK OVER — FOCUS READY`). It stays until clicked or the next action; the timer panel also briefly tints in that accent.
 - **Notification ringtone picker** — Choose `GLASS`, `PING`, `HERO`, `SUBMARINE`, `BASSO`, or `MUTE` on the Settings screen, with a compact `PREVIEW` button. The selected macOS system sound plays on phase completion through background `afplay`; `MUTE` disables sound. A macOS Notification Center banner is also posted (failures are ignored silently).
 - **Auto-start** — Turn `AUTO: OFF` to have phase completion pause at the next phase and wait for `SPACE`/`START` (default), or `AUTO: ON` to begin the next countdown immediately. A compact `AUTO` indicator appears beside the round tracker while enabled.
-- **Four live themes** — `BRUTALIST DARK` (default), `TOKYO NIGHT`, `MONOCHROME`, and `LIGHT PAPER`, each with a sharp five-band swatch preview. Switching applies immediately across Timer, Stats, and Settings, persists, and is restored on launch.
+- **Four live themes** — `BRUTALIST DARK` (default), `TOKYO NIGHT`, `MONOCHROME`, and `LIGHT PAPER`, each with a sharp five-band swatch preview. Switching applies immediately across Timer, Stats, and Settings, persists, and is restored on launch. Every control uses explicit theme-matched button tokens (no fallback to native host colors): Light Paper keeps light paper fills, dark ink, and crisp dark borders on inactive tabs, `RESET`, `SKIP PHASE`, `CLEAR LOG`, and the `-`/`+` steppers, while accent fills stay reserved for active/primary buttons. All button text pairs meet WCAG AA contrast.
 - **Stats view** — `TIMER | STATS | SETTINGS` switches between the timer, a summary of today's Focus sessions, focused minutes, day streak, the five most recent sessions, and Settings. `CLEAR LOG` requires two clicks to confirm.
 - **Persistent local state** — Focus sessions save to `~/Library/Application Support/pomo-app/sessions.json`; theme, ringtone, and auto-start preferences save to `~/Library/Application Support/pomo-app/settings.json`.
-- **Native presentation** — A 960×640 custom window with an embedded pomegranate app icon and header mark, monospace timer digits, tabular digits, 0px corner radii throughout, and no drop shadows.
+- **Native presentation** — A 960×640 custom window (resizable down to 720×640) with an embedded pomegranate app icon and header mark, monospace timer digits, tabular digits, 0px corner radii throughout, and no drop shadows. The header, banner, and views share a responsive centered column capped at 896pt with balanced outer padding; the header brand, phase tabs, and round tracker stay aligned on one baseline, and the phase cards and ringtone grid never overlap or clip at the minimum size.
 
 ## Keyboard shortcuts
 
@@ -92,7 +92,7 @@ POMO is built with **Blood v0.0.26**, a pre-alpha toolchain under active develop
 ```bash
 export PATH="$HOME/.blood/bin:$PATH"
 
-# Type-check, lint, and run the 50 deterministic tests
+# Type-check, lint, and run the 53 deterministic tests
 blood check
 blood lint
 blood test
@@ -121,12 +121,12 @@ Packaged outputs:
 | --- | --- |
 | `state.blood` | Pure state machine: phases, seconds-based durations, `MM:SS` parsing/clamping, view/settings state, themes, ringtones, auto-start transitions, completion banner, session log, stats helpers |
 | `effects.blood` | Isolated side effects (`Effects.Live` for clock, log/settings persistence, ringtone preview, alert sound/notification; `Effects.Quiet` for tests) |
-| `view.blood` | Theme palettes, layout, design tokens, timer/stats/settings views, completion banner, duration fields, steppers, shortcuts, and effect orchestration |
-| `main.blood` | Native window entry point, persisted log/settings loading, logo texture upload, and `ui.WindowHost` loop |
+| `view.blood` | Theme palettes and semantic button tokens, responsive centered layout, timer/stats/settings views, completion banner, duration fields, steppers, shortcuts, and effect orchestration |
+| `main.blood` | Native window entry point (default 960×640, minimum 720×640, native theme matched to the persisted palette), persisted log/settings loading, logo texture upload, and `ui.WindowHost` loop |
 | `logo_data.blood` | Embedded 64×64 RGBA pomegranate logo raster |
 | `state_tests.blood` | Deterministic tests for transitions, parsing, clamping, drafts, settings, auto-start, banner, and completion |
-| `app_tests.blood` | Headless UI tests for layout, themes, Settings controls, view cycling, fields, banner, auto-start scheduling, and timer updates |
+| `app_tests.blood` | Headless UI tests for layout, responsive geometry (720/800/960/1440pt), WCAG button-token contrast, themes, Settings controls, view cycling, fields, banner, auto-start scheduling, and timer updates |
 | `effects_tests.blood` | Session-log and settings JSON envelope round-trips, live settings persistence, and corrupt-file recovery |
 | `scripts/package-macos.sh` | Release build and macOS `.app` / `.dmg` / `.zip` packaging |
 | `Casks/pomo.rb` | Homebrew Cask for the `v0.2.0` DMG |
-| `DESIGN.md` | Design tokens, theme palettes, geometry, and screen specification |
+| `DESIGN.md` | Design tokens, theme palettes, semantic button tokens, responsive geometry, and screen specification |
